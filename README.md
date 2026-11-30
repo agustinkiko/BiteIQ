@@ -116,3 +116,9 @@ Backups are PostgreSQL custom-format dumps with SHA-256 verification and encrypt
 Public sign-up is disabled. Account creation and password reset run only through interactive operator commands. Protected routes derive ownership from the session and return neutral not-found responses for another user's diary entry.
 
 Keep `AUTH_SECRET`, `DATABASE_URL`, `USDA_FDC_API_KEY`, cookies, and passwords out of Git, Expo public variables, browser bundles, screenshots, and logs. The historical source includes development-only code outside the foundation path; a source scan alone is not secret-boundary proof.
+
+## License
+
+Copyright (C) 2026 Jerico Agustin
+
+This project is free software under the [GNU Affero General Public License, version 3](LICENSE) (`AGPL-3.0-only`). You may use it, change it, and host it. If you distribute it, changed or not, you must provide its source code under the same license. If you run a changed version for other people over a network, you must offer them the source code of your version. It comes with no warranty.

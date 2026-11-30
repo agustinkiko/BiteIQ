@@ -2,6 +2,7 @@
   "name": "myfitnesspal-ai",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "main": "expo/AppEntry",
   "scripts": {
     "start": "expo start",
