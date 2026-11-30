@@ -1,5 +1,8 @@
 name: Build Android APK
 on:
+  # Pushing an openbowl-apk-* tag builds that commit; the manual run needs this file on main.
+  push:
+    tags: ['openbowl-apk-*']
   workflow_dispatch:
     inputs:
       api_url:
@@ -13,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
+      EXPO_PUBLIC_API_URL: ${{ inputs.api_url || 'https://openbowl.jericoagustin.com/api' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@v4
