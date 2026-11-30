@@ -54,4 +54,4 @@ patches:
     patch: |-
       - op: replace
         path: /spec/rules/0/host
-        value: biteiq.jericoagustin.com
+        value: openbowl.jericoagustin.com

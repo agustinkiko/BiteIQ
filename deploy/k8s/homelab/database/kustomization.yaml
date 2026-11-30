@@ -45,8 +45,8 @@ patches:
       metadata:
         name: biteiq-api-config
       data:
-        APP_URL: https://biteiq.jericoagustin.com
-        CLIENT_ORIGINS: https://biteiq.jericoagustin.com
+        APP_URL: https://openbowl.jericoagustin.com
+        CLIENT_ORIGINS: https://openbowl.jericoagustin.com
   - patch: |-
       apiVersion: apps/v1
       kind: StatefulSet

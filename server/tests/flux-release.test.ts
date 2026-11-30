@@ -28,18 +28,23 @@ describe("Flux release contract", () => {
     const ingresses = stages[2].filter((r: any) => r.kind === "Ingress");
     expect(ingresses).toHaveLength(1);
     expect(ingresses[0].metadata.name).toBe("biteiq-api-http-redirect");
-    const tunnel = stages[2].find((r: any) => r.kind === "IngressRoute");
+    const tunnel = stages[2].find((r: any) => r.kind === "IngressRoute" && r.metadata.name === "biteiq-cloudflare");
     expect(tunnel?.spec.entryPoints).toEqual(["web"]);
     expect(tunnel.spec.routes.map((r: any) => r.services[0].name)).toEqual(["biteiq-api", "biteiq-web"]);
     for (const route of tunnel.spec.routes) {
-      expect(route.match).toContain("Host(`biteiq.jericoagustin.com`)");
+      expect(route.match).toContain("Host(`openbowl.jericoagustin.com`)");
       expect(route.match).toContain("HeaderRegexp(`CF-Visitor`");
       expect(route.match).toContain('"https"');
       expect(route.middlewares).toBeUndefined();
     }
     expect(tunnel.spec.routes[0].priority).toBeGreaterThan(tunnel.spec.routes[1].priority);
     expect(tunnel.spec.routes[0].match).toContain("PathPrefix(`/api/`)");
-    expect(stages[2].find((r: any) => r.kind === "Middleware").spec.redirectScheme.scheme).toBe("https");
+    expect(stages[2].find((r: any) => r.kind === "Middleware" && r.spec.redirectScheme).spec.redirectScheme.scheme).toBe("https");
+    const legacy = stages[2].find((r: any) => r.kind === "IngressRoute" && r.metadata.name === "biteiq-legacy-host");
+    expect(legacy.spec.routes[0].match).toBe("Host(`biteiq.jericoagustin.com`)");
+    const moved = stages[2].find((r: any) => r.kind === "Middleware" && r.metadata.name === legacy.spec.routes[0].middlewares[0].name);
+    expect(moved.spec.redirectRegex.replacement).toBe("https://openbowl.jericoagustin.com/${1}");
+    expect(moved.spec.redirectRegex.permanent).toBe(true);
     expect(stages[2].filter((r: any) => r.kind === "Service").every((r: any) => !r.spec.type || r.spec.type === "ClusterIP")).toBe(true);
     expect(stages.flat().filter((r: any) => r.kind !== "Namespace").every((r: any) => r.metadata.namespace === "biteiq")).toBe(true);
   });
