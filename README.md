@@ -117,6 +117,10 @@ Public sign-up is disabled. Account creation and password reset run only through
 
 Keep `AUTH_SECRET`, `DATABASE_URL`, `USDA_FDC_API_KEY`, cookies, and passwords out of Git, Expo public variables, browser bundles, screenshots, and logs. The historical source includes development-only code outside the foundation path; a source scan alone is not secret-boundary proof.
 
+## Contributing
+
+Before your first pull request can be merged, you must agree to the [Contributor License Agreement](CLA.md). You keep your copyright. The agreement lets the project owner use your contribution in closed-source parts of the service and offer the code under other licenses, including ones that are not open source. To agree, add your row to [CLA-SIGNATURES.md](CLA-SIGNATURES.md) in that pull request.
+
 ## License
 
 Copyright (C) 2026 Jerico Agustin
