@@ -359,7 +359,7 @@ export function FoodDetailScreen({ navigation, route }: Props) {
       {saveError ? <AppText accessibilityRole="alert" color={colors.danger}>{saveError}</AppText> : null}
       {isQueued ? (
         <Card style={styles.card}>
-          <AppText accessibilityRole="alert">Saved offline. This food will appear in your diary after BiteIQ reconnects.</AppText>
+          <AppText accessibilityRole="alert">Saved offline. This food will appear in your diary after OpenBowl reconnects.</AppText>
           <Button label="View diary" onPress={() => navigation.navigate("MainTabs", { screen: "Diary" })} />
         </Card>
       ) : (

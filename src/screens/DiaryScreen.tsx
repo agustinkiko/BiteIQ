@@ -86,7 +86,7 @@ export function DiaryScreen({ navigation }: any) {
         </View>
       ) : isOffline ? (
         <AppText variant="small" color={colors.warning} style={styles.syncState}>
-          BiteIQ is offline. Your saved days are still available.
+          OpenBowl is offline. Your saved days are still available.
         </AppText>
       ) : isError ? (
         <AppText variant="small" color={colors.warning} style={styles.syncState}>

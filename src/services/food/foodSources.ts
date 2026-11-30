@@ -10,7 +10,7 @@ export function getSource(id: FoodSourceId): FoodSource | undefined {
 }
 
 export const sourceLabels: Record<FoodSourceId, string> = {
-  local: "BiteIQ",
+  local: "OpenBowl",
   openfoodfacts: "Open Food Facts",
   usda: "USDA",
   fatsecret: "FatSecret"

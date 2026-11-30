@@ -253,7 +253,7 @@ describe("LoginScreen", () => {
     fireEvent.changeText(screen.getByPlaceholderText("you@example.com"), "user@example.com");
     fireEvent.changeText(screen.getByPlaceholderText("Password"), "test-password");
     fireEvent(screen.getByPlaceholderText("Password"), "submitEditing");
-    await waitFor(() => expect(screen.getByText("Could not reach BiteIQ. Check your connection and try again.")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Could not reach OpenBowl. Check your connection and try again.")).toBeTruthy());
     expect(screen.queryByText("Email or password is incorrect.")).toBeNull();
     expect(signIn).toHaveBeenCalledTimes(1);
   });

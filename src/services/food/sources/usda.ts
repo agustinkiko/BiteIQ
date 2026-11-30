@@ -45,12 +45,12 @@ export const usdaSource: FoodSource = {
   id: "usda",
   label: "USDA FoodData Central",
   requiresCredentials: false,
-  credentialHint: "Managed by the BiteIQ server.",
+  credentialHint: "Managed by the OpenBowl server.",
   isConfigured: (settings) => Boolean(settings.baseUrl?.trim()),
 
   async search({ query, limit, settings, signal }) {
     const base = settings.baseUrl?.trim();
-    if (!base) throw new FoodSourceError("usda", "USDA search is managed by the BiteIQ server.");
+    if (!base) throw new FoodSourceError("usda", "USDA search is managed by the OpenBowl server.");
 
     const url =
       `${base.replace(/\/$/, "")}/foods/search?query=${encodeURIComponent(query)}&pageSize=${limit}` +

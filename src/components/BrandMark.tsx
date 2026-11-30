@@ -7,7 +7,7 @@ type Props = {
   size?: "sm" | "lg";
 };
 
-/** The biteIQ wordmark: lowercase, heavy, brand blue. */
+/** The openbowl wordmark: lowercase, heavy, brand blue. */
 export function BrandMark({ size = "sm" }: Props) {
   const large = size === "lg";
   return (
@@ -18,7 +18,7 @@ export function BrandMark({ size = "sm" }: Props) {
       color={colors.primary}
       style={large ? styles.large : styles.small}
     >
-      biteIQ
+      openbowl
     </AppText>
   );
 }
