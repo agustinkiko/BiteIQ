@@ -28,6 +28,9 @@ services:
       APP_URL: ${APP_URL:-http://127.0.0.1:4000}
       CLIENT_ORIGINS: ${CLIENT_ORIGINS:-http://localhost:8081,http://127.0.0.1:8081}
       USDA_FDC_API_KEY: ${USDA_FDC_API_KEY:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_ALLOWED_EMAILS: ${GOOGLE_ALLOWED_EMAILS:-}
     depends_on:
       postgres:
         condition: service_healthy

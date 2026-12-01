@@ -54,6 +54,7 @@ export async function startServer(
       auth,
       db,
       clientOrigins: config.clientOrigins,
+      googleSignIn: config.google !== undefined,
       nutritionProviders,
       checkDatabaseHealth: async () => {
         await db.execute(sql`select 1`);

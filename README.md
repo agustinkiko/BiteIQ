@@ -115,7 +115,17 @@ Backups are PostgreSQL custom-format dumps with SHA-256 verification and encrypt
 
 Public sign-up is disabled. Account creation and password reset run only through interactive operator commands. Protected routes derive ownership from the session and return neutral not-found responses for another user's diary entry.
 
-Keep `AUTH_SECRET`, `DATABASE_URL`, `USDA_FDC_API_KEY`, cookies, and passwords out of Git, Expo public variables, browser bundles, screenshots, and logs. The historical source includes development-only code outside the foundation path; a source scan alone is not secret-boundary proof.
+### Google sign-in
+
+Google sign-in is off until the server has `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_ALLOWED_EMAILS`. The server refuses to start if only some of them are set.
+
+1. In the Google Cloud console, create an OAuth client of type "Web application". Add `<APP_URL>/api/auth/callback/google` as an authorized redirect URI.
+2. Set the client ID and secret, and list the addresses that may sign in, separated by commas.
+3. Restart the API. The login screen then shows "Continue with Google".
+
+Only a listed address that Google reports as verified can create an account or sign in with Google. Removing an address stops its next Google sign-in; it does not end a session that is already open. An account that was created with a password cannot be opened with Google, and the server refuses requests to link a Google account to one. Google sign-in works in the web app only; the Android app does not show the button.
+
+Keep `AUTH_SECRET`, `DATABASE_URL`, `USDA_FDC_API_KEY`, `GOOGLE_CLIENT_SECRET`, cookies, and passwords out of Git, Expo public variables, browser bundles, screenshots, and logs. The historical source includes development-only code outside the foundation path; a source scan alone is not secret-boundary proof.
 
 ## Contributing
 

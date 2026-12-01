@@ -25,6 +25,7 @@ export type BuildAppOptions = {
   nutritionProviders?: NutritionProviderRegistry;
   checkDatabaseHealth?: () => Promise<void>;
   clientOrigins?: string[];
+  googleSignIn?: boolean;
 };
 
 const bodyLimit = 64 * 1024;
@@ -96,7 +97,9 @@ export async function buildApp(
   });
 
   if (options.auth) {
-    registerAuthRoutes(app, options.auth);
+    registerAuthRoutes(app, options.auth, {
+      google: options.googleSignIn === true,
+    });
   }
 
   app.addHook("preHandler", async (request) => {
@@ -167,11 +170,26 @@ function databaseUnavailableError(): ApiError {
   );
 }
 
-function registerAuthRoutes(app: FastifyInstance, auth: BiteIqAuth): void {
+function registerAuthRoutes(
+  app: FastifyInstance,
+  auth: BiteIqAuth,
+  signInMethods: { google: boolean },
+): void {
+  app.get("/api/auth/sign-in-methods", async () => signInMethods);
+
   app.post("/api/auth/sign-up/email", async (_request, reply) => {
     return reply.status(403).send({
       code: "SIGN_UP_DISABLED",
       message: "Account creation is private.",
+    });
+  });
+
+  // The app has no "link an account" screen, and this library route does not
+  // run the allowed-address check when it is given an ID token.
+  app.all("/api/auth/link-social", async (_request, reply) => {
+    return reply.status(403).send({
+      code: "ACCOUNT_LINKING_DISABLED",
+      message: "Account linking is not available.",
     });
   });
 
