@@ -40,7 +40,7 @@ export const fatSecretSource: FoodSource = {
   id: "fatsecret",
   label: "FatSecret",
   requiresCredentials: false,
-  credentialHint: "Requires a BiteIQ-managed server proxy URL.",
+  credentialHint: "Requires a OpenBowl-managed server proxy URL.",
   isConfigured: (settings) => Boolean(settings.baseUrl?.trim()),
 
   async search({ query, limit, settings, signal }) {

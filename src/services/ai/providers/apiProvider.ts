@@ -191,7 +191,7 @@ export class AnthropicProvider extends StructuredApiProvider {
 
 function systemPrompt() {
   return [
-    "You are BiteIQ's AI nutrition engine.",
+    "You are OpenBowl's AI nutrition engine.",
     "Return only valid JSON. Do not wrap JSON in markdown.",
     "Never save food directly. Produce structured estimates for user review.",
     "Prefer conservative nutrition estimates and ask clarifying questions when portions are uncertain."

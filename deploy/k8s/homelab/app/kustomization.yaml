@@ -7,10 +7,10 @@ resources:
 images:
   - name: ghcr.io/example/biteiq-api
     newName: ghcr.io/agustinkiko/biteiq-api
-    newTag: main-589fa8718294735aedc134308206b4aad57d5fe0-4
+    newTag: main-7efbd9f557f90ac45c775225377eceb017f4c29d-7
   - name: ghcr.io/example/biteiq-web
     newName: ghcr.io/agustinkiko/biteiq-web
-    newTag: main-589fa8718294735aedc134308206b4aad57d5fe0-4
+    newTag: main-7efbd9f557f90ac45c775225377eceb017f4c29d-7
 patches:
   - patch: |-
       $patch: delete
@@ -54,4 +54,4 @@ patches:
     patch: |-
       - op: replace
         path: /spec/rules/0/host
-        value: biteiq.jericoagustin.com
+        value: openbowl.jericoagustin.com

@@ -21,7 +21,7 @@ type Props = {
 };
 
 const INVALID_CREDENTIALS = "Email or password is incorrect.";
-const CONNECTION_ERROR = "Could not reach BiteIQ. Check your connection and try again.";
+const CONNECTION_ERROR = "Could not reach OpenBowl. Check your connection and try again.";
 
 function loginError(error: unknown): string {
   const status = error && typeof error === "object" && "status" in error ? error.status : undefined;
@@ -63,7 +63,7 @@ export function LoginScreen({ signIn = (credentials) => authClient.signIn.email(
           <AppText variant="title" weight="800">
             Sign in to continue
           </AppText>
-          <AppText color={colors.muted}>Use the private account created by your BiteIQ administrator.</AppText>
+          <AppText color={colors.muted}>Use the private account created by your OpenBowl administrator.</AppText>
         </View>
       </Reveal>
 

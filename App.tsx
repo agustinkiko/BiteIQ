@@ -41,7 +41,7 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <SafeAreaProvider>
-        <NavigationContainer theme={navigationTheme} documentTitle={{ formatter: () => "biteIQ" }}>
+        <NavigationContainer theme={navigationTheme} documentTitle={{ formatter: () => "OpenBowl" }}>
           <StatusBar style="dark" backgroundColor={colors.background} />
           <FontGate>
             <AppReadyGate>

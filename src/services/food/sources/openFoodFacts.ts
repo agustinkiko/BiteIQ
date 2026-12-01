@@ -68,7 +68,7 @@ const FIELDS = ["code", "product_name", "product_name_en", "generic_name", "bran
  * — the browser's own User-Agent goes out instead.
  */
 const USER_AGENT: Record<string, string> =
-  Platform.OS === "web" ? {} : { "User-Agent": "BiteIQ/0.1 (nutrition tracking app)" };
+  Platform.OS === "web" ? {} : { "User-Agent": "OpenBowl/0.1 (nutrition tracking app)" };
 
 function toFood(product: OFFProduct): DatabaseFood | null {
   const name = product.product_name_en || product.product_name || product.generic_name;

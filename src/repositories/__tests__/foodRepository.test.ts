@@ -301,8 +301,8 @@ describe("FoodSourceSettingsCard development copy", () => {
     try {
       const screen = render(React.createElement(FoodSourceSettingsCard));
 
-      expect(screen.getByText("Canonical food search uses BiteIQ's server database.")).toBeTruthy();
-      expect(screen.queryByText("BiteIQ built-in")).toBeNull();
+      expect(screen.getByText("Canonical food search uses OpenBowl's server database.")).toBeTruthy();
+      expect(screen.queryByText("OpenBowl built-in")).toBeNull();
       expect(screen.queryByText("Offline, always on")).toBeNull();
     } finally {
       runtime.__DEV__ = previous;
@@ -741,7 +741,7 @@ describe("client provider credential boundary", () => {
     expect(screen.queryByText(/^API key$/i)).toBeNull();
     expect(screen.queryByText("Codex API")).toBeNull();
     expect(screen.queryByText("Claude API")).toBeNull();
-    expect(screen.getByText("Provider credentials are managed by the BiteIQ server.")).toBeTruthy();
+    expect(screen.getByText("Provider credentials are managed by the OpenBowl server.")).toBeTruthy();
   });
 
   it("drops a stale secret when Settings saves a provider", async () => {
@@ -807,7 +807,7 @@ describe("client provider credential boundary", () => {
         limit: 10,
         settings: { enabled: true, apiKey: "stale-secret" } as never
       })
-    ).rejects.toThrow("USDA search is managed by the BiteIQ server.");
+    ).rejects.toThrow("USDA search is managed by the OpenBowl server.");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

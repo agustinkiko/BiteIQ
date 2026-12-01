@@ -1,13 +1,13 @@
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:
-  name: biteiq-release-5
+  name: biteiq-release-6
   namespace: flux-system
 spec:
   interval: 1m
   url: https://github.com/agustinkiko/BiteIQ.git
   ref:
-    tag: biteiq-release-5
+    tag: biteiq-release-6
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
@@ -22,15 +22,15 @@ spec:
   timeout: 5m
   sourceRef:
     kind: GitRepository
-    name: biteiq-release-5
+    name: biteiq-release-6
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: biteiq-migration-release-5
+  name: biteiq-migration-release-6
   namespace: flux-system
   labels:
-    biteiq-release: main-589fa8718294735aedc134308206b4aad57d5fe0-4
+    biteiq-release: main-7efbd9f557f90ac45c775225377eceb017f4c29d-7
 spec:
   interval: 5m
   path: ./deploy/k8s/homelab/migration
@@ -39,7 +39,7 @@ spec:
   timeout: 5m
   sourceRef:
     kind: GitRepository
-    name: biteiq-release-5
+    name: biteiq-release-6
   dependsOn:
     - name: biteiq-database
 ---
@@ -49,7 +49,7 @@ metadata:
   name: biteiq-app
   namespace: flux-system
   labels:
-    biteiq-release: main-589fa8718294735aedc134308206b4aad57d5fe0-4
+    biteiq-release: main-7efbd9f557f90ac45c775225377eceb017f4c29d-7
 spec:
   interval: 5m
   path: ./deploy/k8s/homelab/app
@@ -58,9 +58,9 @@ spec:
   timeout: 5m
   sourceRef:
     kind: GitRepository
-    name: biteiq-release-5
+    name: biteiq-release-6
   dependsOn:
-    - name: biteiq-migration-release-5
+    - name: biteiq-migration-release-6
       readyExpr: >-
         dep.metadata.labels['biteiq-release'] == self.metadata.labels['biteiq-release'] &&
         dep.status.conditions.exists(e, e.type == 'Ready' && e.status == 'True') &&

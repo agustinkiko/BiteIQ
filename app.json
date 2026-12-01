@@ -1,20 +1,24 @@
 {
   "expo": {
-    "name": "biteIQ",
-    "slug": "myfitnesspal-ai",
+    "name": "OpenBowl",
+    "slug": "openbowl",
     "scheme": "biteiq",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#F8FAFC",
+      "resizeMode": "contain"
+    },
     "assetBundlePatterns": [
       "**/*"
     ],
     "ios": {
       "supportsTablet": false,
       "infoPlist": {
-        "NSCameraUsageDescription": "biteIQ uses the camera to capture meals, barcodes, and nutrition labels.",
-        "NSMicrophoneUsageDescription": "biteIQ uses the microphone to capture spoken meal descriptions.",
-        "NSPhotoLibraryUsageDescription": "biteIQ lets you choose meal photos from your library."
+        "NSCameraUsageDescription": "OpenBowl uses the camera to capture meals, barcodes, and nutrition labels.",
+        "NSMicrophoneUsageDescription": "OpenBowl uses the microphone to capture spoken meal descriptions.",
+        "NSPhotoLibraryUsageDescription": "OpenBowl lets you choose meal photos from your library."
       }
     },
     "android": {
@@ -26,7 +30,7 @@
         "RECORD_AUDIO",
         "READ_MEDIA_IMAGES"
       ],
-      "package": "com.local.macromind"
+      "package": "app.openbowl"
     },
     "plugins": [
       "expo-camera",

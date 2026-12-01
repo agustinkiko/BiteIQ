@@ -155,7 +155,7 @@ function GoalsContent({
   }
 
   if (!serverGoal) {
-    return <StatusScreen navigation={navigation} title="No saved goal yet" message="Complete onboarding first so BiteIQ can calculate your estimate." />;
+    return <StatusScreen navigation={navigation} title="No saved goal yet" message="Complete onboarding first so OpenBowl can calculate your estimate." />;
   }
 
   const busy = calculateMutation.isPending || saveMutation.isPending;

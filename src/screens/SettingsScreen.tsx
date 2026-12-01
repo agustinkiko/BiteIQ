@@ -41,7 +41,7 @@ export function SettingsScreen({ navigation }: any) {
   const testMutation = useMutation({
     mutationFn: async (config: ModelProviderConfig) =>
       createModelProvider(config).chat({
-        message: "Connection test. Reply with one short sentence confirming BiteIQ can use this provider."
+        message: "Connection test. Reply with one short sentence confirming OpenBowl can use this provider."
       })
   });
 
@@ -52,7 +52,7 @@ export function SettingsScreen({ navigation }: any) {
 
   const submit = handleSubmit((values) => {
     upsertProviderConfig(toProviderConfig(providerConfig, values));
-    Alert.alert("Provider saved", "BiteIQ will use this AI provider for chat, meal analysis, and photo review.");
+    Alert.alert("Provider saved", "OpenBowl will use this AI provider for chat, meal analysis, and photo review.");
   });
 
   const testConnection = handleSubmit(async (values) => {
@@ -130,7 +130,7 @@ export function SettingsScreen({ navigation }: any) {
           render={({ field }) => <TextField label="Timeout ms" keyboardType="number-pad" value={String(field.value)} onChangeText={field.onChange} />}
         />
         <AppText variant="tiny" color={colors.muted}>
-          Provider credentials are managed by the BiteIQ server.
+          Provider credentials are managed by the OpenBowl server.
         </AppText>
       </Card>
 

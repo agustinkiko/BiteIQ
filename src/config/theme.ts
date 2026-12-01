@@ -1,5 +1,5 @@
 /**
- * BiteIQ design tokens — a light theme after the "My Fitness Pal Redesign"
+ * OpenBowl design tokens — a light theme after the "My Fitness Pal Redesign"
  * Figma: a pale blue-grey canvas, white cards with soft shadows, and one
  * brand blue for actions, navigation, and the calorie ring.
  *

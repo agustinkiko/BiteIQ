@@ -192,7 +192,7 @@ export function HomeScreen({ navigation }: any) {
           <AppText variant="small" color={colors.muted}>Loading diary…</AppText>
         </View>
       ) : isOffline ? (
-        <Notice icon="cloud-offline-outline" message="BiteIQ is offline. Your saved days are still available." />
+        <Notice icon="cloud-offline-outline" message="OpenBowl is offline. Your saved days are still available." />
       ) : isError ? (
         <Notice icon="alert-circle-outline" message="Diary is unavailable. Try again." />
       ) : null}

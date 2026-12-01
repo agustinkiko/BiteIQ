@@ -38,7 +38,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     throw new ApiError(
       payload.code ?? "API_ERROR",
       response.status,
-      payload.message ?? "BiteIQ could not complete this request.",
+      payload.message ?? "OpenBowl could not complete this request.",
       payload.warnings
     );
   }

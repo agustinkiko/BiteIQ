@@ -45,7 +45,7 @@ export const waterServingMl = 240;
 
 /**
  * Legacy barcode-source toggles contain no credentials. Canonical food search
- * and all USDA access go through the authenticated BiteIQ API.
+ * and all USDA access go through the authenticated OpenBowl API.
  */
 export const defaultFoodSourceConfig: FoodSourceConfig = {
   openfoodfacts: { enabled: false },

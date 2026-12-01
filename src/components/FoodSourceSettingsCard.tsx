@@ -27,7 +27,7 @@ export function FoodSourceSettingsCard() {
           Food databases
         </AppText>
         <AppText variant="small" color={colors.muted}>
-          Canonical food search uses BiteIQ's server database.
+          Canonical food search uses OpenBowl's server database.
         </AppText>
       </View>
 
