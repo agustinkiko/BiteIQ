@@ -3,7 +3,8 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 
 import { AppText } from "@/components/AppText";
-import { colors, elevation, motion, radius, spacing } from "@/config/theme";
+import { GradientFill } from "@/components/GradientFill";
+import { colors, gradients, motion, radius, spacing } from "@/config/theme";
 
 type Props<T extends string> = {
   options: { value: T; label: string }[];
@@ -11,7 +12,7 @@ type Props<T extends string> = {
   onChange: (value: T) => void;
   /** Scrollable pill row instead of an equal-width segmented bar. */
   scrollable?: boolean;
-  /** "pill": white thumb on a lavender track. "underline": tab labels over a sliding rule. */
+  /** "pill": gradient thumb on a cream track. "underline": tab labels over a sliding rule. */
   variant?: "pill" | "underline";
 };
 
@@ -44,12 +45,17 @@ function useSlidingIndicator(count: number, selectedIndex: number, inset: number
 }
 
 function SegmentedBar<T extends string>({ options, value, onChange }: Props<T>) {
-  const selectedIndex = Math.max(0, options.findIndex((option) => option.value === value));
-  const { slotWidth, indicatorStyle, onLayout } = useSlidingIndicator(options.length, selectedIndex, TRACK_PADDING);
+  // -1 when nothing is picked yet: no thumb, rather than a false first choice.
+  const selectedIndex = options.findIndex((option) => option.value === value);
+  const { slotWidth, indicatorStyle, onLayout } = useSlidingIndicator(options.length, Math.max(0, selectedIndex), TRACK_PADDING);
 
   return (
     <View style={styles.bar} onLayout={(event) => onLayout(event.nativeEvent.layout.width)}>
-      {slotWidth ? <Animated.View pointerEvents="none" style={[styles.thumb, { width: slotWidth }, indicatorStyle]} /> : null}
+      {slotWidth && selectedIndex >= 0 ? (
+        <Animated.View pointerEvents="none" style={[styles.thumb, { width: slotWidth }, indicatorStyle]}>
+          <GradientFill gradient={gradients.action} fill />
+        </Animated.View>
+      ) : null}
       {options.map((option) => {
         const selected = option.value === value;
         return (
@@ -60,7 +66,7 @@ function SegmentedBar<T extends string>({ options, value, onChange }: Props<T>) 
             onPress={() => onChange(option.value)}
             style={[styles.segment, !slotWidth && selected ? styles.segmentFallback : null]}
           >
-            <AppText variant="small" weight={selected ? "600" : "500"} color={selected ? colors.ink : colors.muted}>
+            <AppText variant="small" weight="700" color={selected ? colors.onPrimary : colors.ink}>
               {option.label}
             </AppText>
           </Pressable>
@@ -101,7 +107,7 @@ function UnderlineTabs<T extends string>({ options, value, onChange }: Props<T>)
   );
 }
 
-/** Horizontally scrolling filter chips; selection fills with brand blue. */
+/** Horizontally scrolling chips; the chosen one takes the soft brick tint. */
 function ChipRow<T extends string>({ options, value, onChange }: Props<T>) {
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
@@ -115,7 +121,7 @@ function ChipRow<T extends string>({ options, value, onChange }: Props<T>) {
             onPress={() => onChange(option.value)}
             style={({ pressed }) => [styles.chip, selected ? styles.chipSelected : null, { opacity: pressed ? 0.8 : 1 }]}
           >
-            <AppText variant="small" weight="600" color={selected ? colors.onPrimary : colors.muted}>
+            <AppText variant="small" weight="700" color={selected ? colors.primaryDeep : colors.ink}>
               {option.label}
             </AppText>
           </Pressable>
@@ -130,7 +136,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     padding: TRACK_PADDING,
     borderRadius: radius.pill,
-    backgroundColor: colors.lavender
+    backgroundColor: colors.track
   },
   thumb: {
     position: "absolute",
@@ -138,19 +144,18 @@ const styles = StyleSheet.create({
     bottom: TRACK_PADDING,
     left: TRACK_PADDING,
     borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-    ...elevation.card
+    overflow: "hidden"
   },
   segment: {
     flex: 1,
-    minHeight: 34,
+    minHeight: 40,
     paddingHorizontal: spacing.sm,
     borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center"
   },
   segmentFallback: {
-    backgroundColor: colors.surface
+    backgroundColor: colors.primary
   },
   tabs: {
     flexDirection: "row",
@@ -182,17 +187,17 @@ const styles = StyleSheet.create({
     paddingRight: spacing.lg
   },
   chip: {
-    minHeight: 34,
+    minHeight: 40,
     paddingHorizontal: spacing.lg,
-    borderRadius: radius.pill,
+    borderRadius: radius.chip,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.surface,
+    backgroundColor: colors.track,
     borderWidth: 1,
-    borderColor: colors.border
+    borderColor: colors.track
   },
   chipSelected: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.primarySoft,
     borderColor: colors.primary
   }
 });

@@ -1,18 +1,26 @@
 import { PropsWithChildren } from "react";
 import { StyleProp, StyleSheet, View, ViewStyle } from "react-native";
 
-import { colors, elevation, radius, spacing } from "@/config/theme";
+import { GradientFill } from "@/components/GradientFill";
+import { colors, gradients, radius, spacing } from "@/config/theme";
 
-/** White card with a soft, cool-tinted shadow lifting it off the pale canvas. */
+/** A 1px line and a whisper of a cream gradient. No shadow: cards sit on the page. */
 export function Card({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
-  return <View style={[styles.card, style]}>{children}</View>;
+  return (
+    <View style={[styles.card, style]}>
+      <GradientFill gradient={gradients.surface} fill />
+      {children}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.surface,
-    borderRadius: radius.xl,
-    padding: spacing.lg,
-    ...elevation.card
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: "hidden",
+    padding: spacing.lg
   }
 });

@@ -1,13 +1,8 @@
 import "react-native-gesture-handler";
 
-import {
-  Inter_400Regular,
-  Inter_500Medium,
-  Inter_600SemiBold,
-  Inter_700Bold,
-  Inter_800ExtraBold,
-  useFonts
-} from "@expo-google-fonts/inter";
+import { DMSans_400Regular, DMSans_500Medium, DMSans_600SemiBold, DMSans_700Bold } from "@expo-google-fonts/dm-sans";
+import { Fraunces_600SemiBold } from "@expo-google-fonts/fraunces";
+import { useFonts } from "expo-font";
 import { DefaultTheme, NavigationContainer, Theme } from "@react-navigation/native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StatusBar } from "expo-status-bar";
@@ -62,11 +57,11 @@ export default function App() {
  */
 function FontGate({ children }: PropsWithChildren) {
   const [fontsLoaded, fontError] = useFonts({
-    Inter_400Regular,
-    Inter_500Medium,
-    Inter_600SemiBold,
-    Inter_700Bold,
-    Inter_800ExtraBold
+    DMSans_400Regular,
+    DMSans_500Medium,
+    DMSans_600SemiBold,
+    DMSans_700Bold,
+    Fraunces_600SemiBold
   });
   if (fontsLoaded || fontError) return <>{children}</>;
   return <View style={styles.splash} />;

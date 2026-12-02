@@ -2,7 +2,8 @@ import { PropsWithChildren, ReactNode } from "react";
 import { ScrollView, StyleProp, StyleSheet, View, ViewStyle } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { colors, layout, spacing } from "@/config/theme";
+import { GradientFill } from "@/components/GradientFill";
+import { colors, gradients, layout, spacing } from "@/config/theme";
 
 type Props = PropsWithChildren<{
   scroll?: boolean;
@@ -18,6 +19,7 @@ export function Screen({ children, scroll = true, contentStyle, maxWidth = layou
 
   return (
     <SafeAreaView style={styles.safe}>
+      <GradientFill gradient={gradients.canvas} fill />
       {backdrop}
       {scroll ? (
         <ScrollView
