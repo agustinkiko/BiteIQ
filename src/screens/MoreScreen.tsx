@@ -9,7 +9,7 @@ import { AppText } from "@/components/AppText";
 import { Card } from "@/components/Card";
 import { Screen } from "@/components/Screen";
 import { DEVELOPMENT_PREVIEW, featureFlags } from "@/config/features";
-import { colors, radius, spacing } from "@/config/theme";
+import { colors, dataColors, radius, spacing } from "@/config/theme";
 import { todayKey } from "@/services/dates";
 import { useAppStore } from "@/store/useAppStore";
 
@@ -73,7 +73,7 @@ export function MoreScreen({ navigation }: { navigation: any }) {
                 title: "Assistant",
                 detail: DEVELOPMENT_PREVIEW,
                 onPress: () => navigation.navigate("Assistant"),
-                tint: colors.gold
+                tint: dataColors.carbs
               }
             ]
           : []),
@@ -84,7 +84,7 @@ export function MoreScreen({ navigation }: { navigation: any }) {
                 title: "AI capture",
                 detail: DEVELOPMENT_PREVIEW,
                 onPress: () => navigation.navigate("AddMeal"),
-                tint: colors.gold
+                tint: dataColors.carbs
               }
             ]
           : []),
@@ -94,7 +94,7 @@ export function MoreScreen({ navigation }: { navigation: any }) {
               title: "AI provider",
               detail: `${DEVELOPMENT_PREVIEW} • ${providerConfig.label} • ${providerConfig.modelName}`,
               onPress: () => navigation.navigate("Settings"),
-              tint: colors.gold
+              tint: dataColors.carbs
             }]
           : [])
       ]
@@ -217,7 +217,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg + 2,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.primaryDark,
+    backgroundColor: colors.primarySoft,
     borderWidth: 1,
     borderColor: colors.primaryLine
   },

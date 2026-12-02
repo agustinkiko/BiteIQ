@@ -112,13 +112,14 @@ function renderOnboarding() {
 
 async function advanceToActivity() {
   await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Start tracking" }).props.accessibilityState?.disabled).toBe(false)
+    expect(screen.getByRole("button", { name: "Continue" }).props.accessibilityState?.disabled).toBe(false)
   );
   fireEvent.changeText(screen.getByDisplayValue(""), "Alice");
-  fireEvent.press(screen.getByRole("button", { name: "Start tracking" }));
+  fireEvent.press(screen.getByRole("button", { name: "Female" }));
+  fireEvent.press(screen.getByRole("button", { name: "Continue" }));
   await screen.findByText("Your goal");
   fireEvent.press(screen.getByRole("button", { name: "Continue" }));
-  await screen.findByText("Activity");
+  await screen.findByText("A normal day for you");
 }
 
 function switchFromUserAToUserB() {
@@ -148,10 +149,10 @@ describe("OnboardingScreen server profile boundary", () => {
   it("shows height validation next to the field instead of silently blocking navigation", async () => {
     repository.get.mockResolvedValue(null);
     renderOnboarding();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Start tracking" }).props.accessibilityState?.disabled).toBe(false));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" }).props.accessibilityState?.disabled).toBe(false));
     fireEvent.changeText(screen.getByLabelText("Name"), "QA");
-    fireEvent.changeText(screen.getByLabelText("Height (cm)"), "0");
-    fireEvent.press(screen.getByRole("button", { name: "Start tracking" }));
+    fireEvent.changeText(screen.getByLabelText("Height"), "0");
+    fireEvent.press(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText("Number must be greater than 0")).toBeTruthy();
     expect(screen.queryByText("Your goal")).toBeNull();
   });
@@ -164,7 +165,7 @@ describe("OnboardingScreen server profile boundary", () => {
     repository.get.mockResolvedValue(null);
     renderOnboarding();
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "Start tracking" }).props.accessibilityState?.disabled).toBe(false));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" }).props.accessibilityState?.disabled).toBe(false));
     expect(screen.getByLabelText("Name").props.value).toBe("Jerico Agustin");
   });
 
@@ -184,20 +185,21 @@ describe("OnboardingScreen server profile boundary", () => {
     repository.update.mockResolvedValue(profileA);
     repository.calculateGoal.mockResolvedValue(calculatedGoal);
     renderOnboarding();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Start tracking" }).props.accessibilityState?.disabled).toBe(false));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" }).props.accessibilityState?.disabled).toBe(false));
 
     expect(screen.queryByLabelText("Date of birth (YYYY-MM-DD)")).toBeNull();
     fireEvent.changeText(screen.getByLabelText("Name"), "Alex");
-    fireEvent.press(screen.getByRole("button", { name: "Date of birth" }));
+    fireEvent.press(screen.getByRole("button", { name: "Male" }));
+    fireEvent.press(screen.getByRole("button", { name: "Born" }));
     fireEvent.press(screen.getByRole("button", { name: "Choose year" }));
     fireEvent.press(screen.getByRole("button", { name: "1985" }));
     fireEvent.press(screen.getByRole("button", { name: "20 January 1985" }));
     expect(screen.getByText("20 Jan 1985")).toBeTruthy();
-    fireEvent.press(screen.getByRole("button", { name: "Start tracking" }));
+    fireEvent.press(screen.getByRole("button", { name: "Continue" }));
     await screen.findByText("Your goal");
     fireEvent.press(screen.getByRole("button", { name: "Continue" }));
-    await screen.findByText("Activity");
-    fireEvent.press(screen.getByRole("button", { name: "Calculate target" }));
+    await screen.findByText("A normal day for you");
+    fireEvent.press(screen.getByRole("button", { name: "Calculate my target" }));
 
     await waitFor(() => expect(repository.update).toHaveBeenCalledTimes(1));
     expect(repository.update.mock.calls[0][0]).toMatchObject({ displayName: "Alex", dateOfBirth: "1985-01-20" });
@@ -269,11 +271,11 @@ describe("OnboardingScreen server profile boundary", () => {
 
     fireEvent.changeText(screen.getByDisplayValue(""), "Returning user");
 
-    expect(screen.getByRole("button", { name: "Start tracking" }).props.accessibilityState?.disabled).toBe(true);
+    expect(screen.getByRole("button", { name: "Continue" }).props.accessibilityState?.disabled).toBe(true);
     expect(screen.queryByText("Your goal")).toBeNull();
 
     await act(async () => resolveProfile(null));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Start tracking" }).props.accessibilityState?.disabled).toBe(false));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" }).props.accessibilityState?.disabled).toBe(false));
   });
 
   it("shows profile warnings and retries only after a second confirmation", async () => {
@@ -315,22 +317,23 @@ describe("OnboardingScreen server profile boundary", () => {
     });
     renderOnboarding();
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "Start tracking" }).props.accessibilityState?.disabled).toBe(false));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" }).props.accessibilityState?.disabled).toBe(false));
     fireEvent.changeText(screen.getByDisplayValue(""), "Alex");
-    fireEvent.press(screen.getByRole("button", { name: "Start tracking" }));
+    fireEvent.press(screen.getByRole("button", { name: "Female" }));
+    fireEvent.press(screen.getByRole("button", { name: "Continue" }));
     await screen.findByText("Your goal");
     fireEvent.press(screen.getByRole("button", { name: "Continue" }));
-    await screen.findByText("Activity");
-    fireEvent.press(screen.getByRole("button", { name: "Calculate target" }));
+    await screen.findByText("A normal day for you");
+    fireEvent.press(screen.getByRole("button", { name: "Calculate my target" }));
 
-    expect(await screen.findByText("Confirm profile safety warning")).toBeTruthy();
+    expect(await screen.findByText("Check this change")).toBeTruthy();
     expect(repository.update).toHaveBeenCalledTimes(1);
 
     fireEvent.press(screen.getByRole("button", { name: "I understand, update profile" }));
 
     await waitFor(() => expect(repository.update).toHaveBeenCalledTimes(2));
     expect(repository.update.mock.calls[1][1]).toEqual(["LOW_CALORIE_TARGET"]);
-    expect(await screen.findByText("Review your estimate")).toBeTruthy();
+    expect(await screen.findByText("Your starting target")).toBeTruthy();
   });
 
   it("does not apply User A's late onboarding review after switching to User B", async () => {
@@ -349,7 +352,7 @@ describe("OnboardingScreen server profile boundary", () => {
     const { client, rerenderOnboarding } = renderOnboarding();
     await advanceToActivity();
 
-    fireEvent.press(screen.getByRole("button", { name: "Calculate target" }));
+    fireEvent.press(screen.getByRole("button", { name: "Calculate my target" }));
     await waitFor(() => expect(repository.calculateGoal).toHaveBeenCalledTimes(1));
     act(() => switchFromUserAToUserB());
     rerenderOnboarding();
@@ -362,7 +365,7 @@ describe("OnboardingScreen server profile boundary", () => {
     expect(client.getQueryData(["profile", "user-a"])).toBeNull();
     expect(useAppStore.getState().serverStateUserId).toBe("user-b");
     expect(useAppStore.getState().goal.calories).toBe(2600);
-    expect(screen.queryByText("Review your estimate")).toBeNull();
+    expect(screen.queryByText("Your starting target")).toBeNull();
   });
 
   it("does not apply User A's late onboarding save after switching to User B", async () => {
@@ -381,10 +384,10 @@ describe("OnboardingScreen server profile boundary", () => {
     );
     const { client, rerenderOnboarding } = renderOnboarding();
     await advanceToActivity();
-    fireEvent.press(screen.getByRole("button", { name: "Calculate target" }));
-    await screen.findByText("Review your estimate");
+    fireEvent.press(screen.getByRole("button", { name: "Calculate my target" }));
+    await screen.findByText("Your starting target");
 
-    fireEvent.press(screen.getByRole("button", { name: "Save goal" }));
+    fireEvent.press(screen.getByRole("button", { name: "Save my target" }));
     await waitFor(() => expect(repository.saveGoal).toHaveBeenCalledTimes(1));
     act(() => switchFromUserAToUserB());
     rerenderOnboarding();
@@ -414,7 +417,7 @@ describe("OnboardingScreen server profile boundary", () => {
     );
     const { client, rerenderOnboarding } = renderOnboarding();
     await advanceToActivity();
-    fireEvent.press(screen.getByRole("button", { name: "Calculate target" }));
+    fireEvent.press(screen.getByRole("button", { name: "Calculate my target" }));
     await waitFor(() => expect(repository.update).toHaveBeenCalledTimes(1));
 
     act(() => switchFromUserAToUserB());
@@ -426,7 +429,7 @@ describe("OnboardingScreen server profile boundary", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    expect(screen.queryByText("Confirm profile safety warning")).toBeNull();
+    expect(screen.queryByText("Check this change")).toBeNull();
     expect(screen.queryByText("Could not save your goal.")).toBeNull();
   });
 
@@ -439,13 +442,119 @@ describe("OnboardingScreen server profile boundary", () => {
     repository.update.mockImplementation(() => new Promise<UserProfile>(() => undefined));
     const { client, rerenderOnboarding } = renderOnboarding();
     await advanceToActivity();
-    fireEvent.press(screen.getByRole("button", { name: "Calculate target" }));
+    fireEvent.press(screen.getByRole("button", { name: "Calculate my target" }));
     await waitFor(() => expect(repository.update).toHaveBeenCalledTimes(1));
 
     act(() => switchFromUserAToUserB());
     rerenderOnboarding();
     await waitFor(() => expect(client.getQueryState(["profile", "user-b"])?.status).toBe("success"));
 
-    expect(screen.getByRole("button", { name: "Start tracking" }).props.accessibilityState?.disabled).toBe(false);
+    expect(screen.getByRole("button", { name: "Continue" }).props.accessibilityState?.disabled).toBe(false);
+  });
+});
+
+describe("OnboardingScreen Penpot flow", () => {
+  const formulaGoal: CalculatedGoal = { ...calculatedGoal, isManualCalorieTarget: false, bmrKcal: "1710.000", tdeeKcal: "2351.250", calorieTargetKcal: "1801.250", calorieAdjustmentKcal: "-550.000", warnings: [] };
+  const steepGoal: CalculatedGoal = { ...formulaGoal, calorieAdjustmentKcal: "-1100.000", calorieTargetKcal: "1150.000", warnings: ["LOW_CALORIE_TARGET"] };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockUseSession.mockReturnValue({ data: { user: { id: "user-b" } }, isPending: false } as ReturnType<typeof authClient.useSession>);
+    useAppStore.setState({ hasCompletedOnboarding: false, serverStateUserId: undefined });
+    repository.get.mockResolvedValue(null);
+    repository.getGoal.mockResolvedValue(null);
+    repository.update.mockResolvedValue({ ...profileA, biologicalSex: "female" });
+    repository.saveGoal.mockResolvedValue({ goal: storedGoalA } as Awaited<ReturnType<typeof repository.saveGoal>>);
+  });
+
+  async function fillAboutYou() {
+    renderOnboarding();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" }).props.accessibilityState?.disabled).toBe(false));
+    fireEvent.changeText(screen.getByLabelText("Name"), "Jo");
+    fireEvent.press(screen.getByRole("button", { name: "Female" }));
+    fireEvent.press(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("Your goal");
+  }
+
+  it("says how long the goal takes at the chosen pace", async () => {
+    await fillAboutYou();
+    fireEvent.changeText(screen.getByLabelText("Now"), "82");
+    fireEvent.changeText(screen.getByLabelText("Goal"), "74");
+
+    expect(screen.getByText("About 16 weeks")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "1 kg a week" }));
+    expect(screen.getByText("About 8 weeks")).toBeTruthy();
+  });
+
+  it("offers the next slower pace when the chosen pace makes the target too low", async () => {
+    repository.calculateGoal.mockImplementation(async (goal) => (goal.weeklyRateKg === -1 ? steepGoal : formulaGoal));
+    await fillAboutYou();
+    fireEvent.press(screen.getByRole("button", { name: "1 kg a week" }));
+    fireEvent.press(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("A normal day for you");
+    fireEvent.press(screen.getByRole("button", { name: "Calculate my target" }));
+
+    expect(await screen.findByText("That pace is steep")).toBeTruthy();
+    expect(screen.getByText(/1 kg a week would put your target at 1,150 kcal/)).toBeTruthy();
+    expect(screen.getByText("1,801 kcal")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Use 0.75 kg a week" }));
+
+    expect(await screen.findByText("Lose about 0.75 kg a week")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Save my target" }));
+    await waitFor(() => expect(repository.saveGoal).toHaveBeenCalledTimes(1));
+    const [goal, calculation, confirmed] = repository.saveGoal.mock.calls[0];
+    expect(goal.weeklyRateKg).toBe(-0.75);
+    expect(calculation.calorieTargetKcal).toBe("1801.250");
+    expect(confirmed).toEqual([]);
+  });
+
+  it("lets the person keep a steep pace, which confirms the warning when saving", async () => {
+    repository.calculateGoal.mockImplementation(async (goal) => (goal.weeklyRateKg === -1 ? steepGoal : formulaGoal));
+    await fillAboutYou();
+    fireEvent.press(screen.getByRole("button", { name: "1 kg a week" }));
+    fireEvent.press(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("A normal day for you");
+    fireEvent.press(screen.getByRole("button", { name: "Calculate my target" }));
+    fireEvent.press(await screen.findByRole("button", { name: "Keep 1 kg a week" }));
+    fireEvent.press(screen.getByRole("button", { name: "Save my target" }));
+
+    await waitFor(() => expect(repository.saveGoal).toHaveBeenCalledTimes(1));
+    expect(repository.saveGoal.mock.calls[0][2]).toEqual(["LOW_CALORIE_TARGET"]);
+  });
+
+  it("sends the everyday activity and the workout answer picked on the activity step", async () => {
+    repository.calculateGoal.mockResolvedValue(formulaGoal);
+    await fillAboutYou();
+    fireEvent.press(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("A normal day for you");
+    fireEvent.press(screen.getByRole("radio", { name: "On my feet all day" }));
+    fireEvent.press(screen.getByRole("button", { name: "Already counted" }));
+    fireEvent.press(screen.getByRole("button", { name: "Calculate my target" }));
+
+    await waitFor(() => expect(repository.calculateGoal).toHaveBeenCalledTimes(1));
+    expect(repository.calculateGoal.mock.calls[0][0]).toMatchObject({ activityLevel: "moderately_active", plannedExerciseInActivity: true });
+    expect(await screen.findByText("Your starting target")).toBeTruthy();
+    expect(screen.getByText("Daily burn")).toBeTruthy();
+  });
+
+  it("needs a sex for the formula, unless the person sets their own calories", async () => {
+    repository.calculateGoal.mockResolvedValue({ ...calculatedGoal, calorieTargetKcal: "1900.000" });
+    renderOnboarding();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" }).props.accessibilityState?.disabled).toBe(false));
+    fireEvent.changeText(screen.getByLabelText("Name"), "Sam");
+    fireEvent.press(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("Your goal");
+    fireEvent.press(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Pick the closer fit, or set your own calories on the next step.")).toBeTruthy();
+
+    fireEvent.press(screen.getByRole("button", { name: "Set calories and macros myself" }));
+    fireEvent.changeText(screen.getByLabelText("Calories per day"), "1900");
+    fireEvent.press(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("A normal day for you");
+    fireEvent.press(screen.getByRole("button", { name: "Calculate my target" }));
+
+    await waitFor(() => expect(repository.calculateGoal).toHaveBeenCalledTimes(1));
+    expect(repository.calculateGoal.mock.calls[0][0].manualCalorieTargetKcal).toBe(1900);
+    expect(await screen.findByText("The number you set")).toBeTruthy();
   });
 });

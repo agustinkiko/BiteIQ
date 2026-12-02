@@ -32,7 +32,7 @@ const styles = StyleSheet.create({
   track: {
     borderRadius: radius.pill,
     overflow: "hidden",
-    backgroundColor: colors.lavender
+    backgroundColor: colors.track
   },
   fill: {
     height: "100%",

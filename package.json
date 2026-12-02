@@ -20,7 +20,8 @@
   },
   "dependencies": {
     "@better-auth/expo": "1.2.12",
-    "@expo-google-fonts/inter": "^0.4.2",
+    "@expo-google-fonts/dm-sans": "^0.4.2",
+    "@expo-google-fonts/fraunces": "^0.4.1",
     "@expo/metro-runtime": "~3.2.3",
     "@expo/vector-icons": "^14.0.3",
     "@hookform/resolvers": "^3.9.0",

@@ -271,7 +271,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.xs,
-    backgroundColor: colors.primaryDark
+    backgroundColor: colors.primarySoft
   },
   contextCard: {
     gap: spacing.md
@@ -315,7 +315,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.primaryDark
+    backgroundColor: colors.primarySoft
   },
   chips: {
     flexDirection: "row",

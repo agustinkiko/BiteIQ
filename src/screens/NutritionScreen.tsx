@@ -123,7 +123,7 @@ function MacrosTab({ totals, goal }: { totals: NutritionEstimate; goal: Goal }) 
                 {Math.round(row.value)}g of {Math.round(row.target)}g
               </AppText>
             </View>
-            <ProgressBar value={ratio(row.value, row.target)} color={row.value > row.target ? colors.coral : row.color} height={6} />
+            <ProgressBar value={ratio(row.value, row.target)} color={row.value > row.target ? colors.muted : row.color} height={6} />
           </View>
         ))}
         <AppText variant="tiny" color={colors.muted}>
@@ -155,7 +155,7 @@ function CaloriesTab({
   const remaining = goalCalories - totals.calories;
   // The ring is scaled to the goal: meals fill their share and the rest stays grey.
   const ringSlices: PieSlice[] = totals.calories > 0
-    ? [...slices, { key: "remaining", label: "Remaining", value: Math.max(0, remaining), color: colors.lavender }]
+    ? [...slices, { key: "remaining", label: "Remaining", value: Math.max(0, remaining), color: colors.track }]
     : slices;
 
   return (
@@ -253,7 +253,7 @@ function WeeklyCalories({ date, goalCalories }: { date: string; goalCalories: nu
                 <ChartBar
                   fraction={day.calories / peak}
                   delay={index * motion.stagger}
-                  color={day.calories > goalCalories ? colors.coral : day.key === date ? colors.primary : colors.periwinkle}
+                  color={day.calories > goalCalories ? colors.muted : day.key === date ? colors.primary : colors.faint}
                 />
               )}
             </View>
@@ -282,9 +282,9 @@ function NutrientsTab({ totals, goal, day }: { totals: NutritionEstimate; goal: 
     { key: "carbohydrate", label: "Carbohydrates", value: totals.carbGrams, target: goal.carbGrams, unit: "g", color: dataColors.carbs },
     { key: "fat", label: "Fat", value: totals.fatGrams, target: goal.fatGrams, unit: "g", color: dataColors.fat },
     // Reference values, not personal targets.
-    { key: "fiber", label: "Fiber", value: totals.fiberGrams ?? 0, target: 30, unit: "g", color: colors.teal },
-    { key: "sugar", label: "Sugar", value: totals.sugarGrams ?? 0, target: 50, unit: "g", color: colors.coral },
-    { key: "sodium", label: "Sodium", value: totals.sodiumMg ?? 0, target: 2300, unit: "mg", color: colors.violet }
+    { key: "fiber", label: "Fiber", value: totals.fiberGrams ?? 0, target: 30, unit: "g", color: colors.subtle },
+    { key: "sugar", label: "Sugar", value: totals.sugarGrams ?? 0, target: 50, unit: "g", color: colors.subtle },
+    { key: "sodium", label: "Sodium", value: totals.sodiumMg ?? 0, target: 2300, unit: "mg", color: colors.subtle }
   ];
 
   return (
@@ -306,11 +306,11 @@ function NutrientsTab({ totals, goal, day }: { totals: NutritionEstimate; goal: 
                 <AppText variant="small" weight="600" style={styles.totalColumn}>
                   {reported ? `${Math.round(row.value)}${row.unit}${partial ? " (partial)" : ` / ${Math.round(row.target)}${row.unit}`}` : "Not reported"}
                 </AppText>
-                <AppText variant="small" color={left < 0 ? colors.coral : colors.muted} style={styles.leftColumn}>
+                <AppText variant="small" color={left < 0 ? colors.muted : colors.muted} style={styles.leftColumn}>
                   {reported && !partial ? `${left}${row.unit}` : "—"}
                 </AppText>
               </View>
-              {reported && !partial ? <ProgressBar value={ratio(row.value, row.target)} color={row.value > row.target ? colors.coral : row.color} height={3} /> : <View style={styles.tableRule} />}
+              {reported && !partial ? <ProgressBar value={ratio(row.value, row.target)} color={row.value > row.target ? colors.muted : row.color} height={3} /> : <View style={styles.tableRule} />}
             </View>
           );
         })}
@@ -440,7 +440,7 @@ const styles = StyleSheet.create({
   tableRule: {
     height: 3,
     borderRadius: radius.pill,
-    backgroundColor: colors.lavender
+    backgroundColor: colors.track
   },
   tableFoot: {
     padding: spacing.lg,
@@ -493,6 +493,6 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: colors.coral
+    backgroundColor: colors.muted
   }
 });

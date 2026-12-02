@@ -6,9 +6,11 @@ import { StyleSheet, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 
 import { authClient } from "@/auth/authClient";
+import { AppText } from "@/components/AppText";
+import { GradientFill } from "@/components/GradientFill";
 import { PressableScale } from "@/components/motion";
 import { featureFlags } from "@/config/features";
-import { colors, elevation, fonts, motion, radius } from "@/config/theme";
+import { colors, elevation, fonts, gradients, motion } from "@/config/theme";
 import { useOfflineDiaryLifecycle } from "@/hooks/useServerDayLog";
 import { AddMealScreen } from "@/screens/AddMealScreen";
 import { AIReviewScreen } from "@/screens/AIReviewScreen";
@@ -82,7 +84,7 @@ function MainTabs() {
           paddingTop: 8,
           ...elevation.card
         },
-        tabBarIcon: ({ focused }) => <TabIcon name={tabIcon(route.name, focused)} color={focused ? colors.primary : colors.periwinkle} focused={focused} />
+        tabBarIcon: ({ focused }) => <TabIcon name={tabIcon(route.name, focused)} color={focused ? colors.primary : colors.subtle} focused={focused} />
       })}
     >
       <Tabs.Screen name="Home" component={HomeScreen} />
@@ -124,13 +126,13 @@ function mealTypeForNow(): MealType {
   return "snack";
 }
 
-/** Solid glyphs throughout, as in the design — color alone marks the current tab. */
+/** Line icons, as in the design; the current tab tints to the brand color. */
 function tabIcon(route: keyof MainTabParamList, _focused: boolean): keyof typeof Ionicons.glyphMap {
-  if (route === "Home") return "home";
-  if (route === "Diary") return "book";
+  if (route === "Home") return "home-outline";
+  if (route === "Diary") return "book-outline";
   if (route === "AddCapture") return "add";
-  if (route === "Progress") return "bar-chart";
-  return "menu";
+  if (route === "Progress") return "stats-chart-outline";
+  return "person-outline";
 }
 
 /** The active tab's icon pops up a touch when it becomes current. */
@@ -151,10 +153,10 @@ function TabIcon({ name, color, focused }: { name: keyof typeof Ionicons.glyphMa
 }
 
 function tabLabel(route: keyof MainTabParamList) {
-  if (route === "Home") return "Home";
+  if (route === "Home") return "Today";
   if (route === "Diary") return "Diary";
   if (route === "Progress") return "Progress";
-  if (route === "More") return "More";
+  if (route === "More") return "Me";
   return "";
 }
 
@@ -162,12 +164,17 @@ function AddCapturePlaceholder() {
   return null;
 }
 
+/** The biggest button in the app: a raised gradient circle, one thumb reach from any tab. */
 function CenterAddButton({ onPress }: { onPress: () => void }) {
   return (
     <View style={styles.addButtonWrap}>
-      <PressableScale accessibilityRole="button" accessibilityLabel="Add food" onPress={onPress} pressedScale={0.88} style={styles.addButton}>
-        <Ionicons name="add" size={28} color={colors.onPrimary} />
+      <PressableScale accessibilityRole="button" accessibilityLabel="Log food" onPress={onPress} pressedScale={0.9} style={styles.addButton}>
+        <GradientFill gradient={gradients.action} fill />
+        <Ionicons name="add" size={30} color={colors.onPrimary} />
       </PressableScale>
+      <AppText variant="tiny" weight="700" color={colors.primary}>
+        Log
+      </AppText>
     </View>
   );
 }
@@ -176,20 +183,22 @@ const styles = StyleSheet.create({
   addButtonWrap: {
     flex: 1,
     alignItems: "center",
-    justifyContent: "center"
+    justifyContent: "flex-end",
+    paddingBottom: 12
   },
   addButton: {
-    width: 44,
-    height: 40,
-    borderRadius: radius.md,
+    width: 62,
+    height: 62,
+    marginTop: -30,
+    marginBottom: 2,
+    borderRadius: 31,
+    borderWidth: 4,
+    borderColor: colors.surface,
+    overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.primary,
-    shadowColor: colors.primary,
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4
+    ...elevation.raised
   },
   tabIcon: {
     width: 40,

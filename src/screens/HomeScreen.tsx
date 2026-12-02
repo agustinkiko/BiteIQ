@@ -16,7 +16,7 @@ import { Segmented } from "@/components/Segmented";
 import { WeekStrip } from "@/components/WeekStrip";
 import { waterServingMl } from "@/config/defaults";
 import { DEVELOPMENT_PREVIEW, featureFlags } from "@/config/features";
-import { colors, dataColors, elevation, layout, radius, spacing } from "@/config/theme";
+import { colors, dataColors, elevation, gradients, layout, radius, spacing } from "@/config/theme";
 import { useDayLog } from "@/hooks/useDayLog";
 import { formatDiaryDate } from "@/services/dates";
 import { exerciseCalories, exerciseMinutes, ratio } from "@/services/nutritionMath";
@@ -61,7 +61,7 @@ export function HomeScreen({ navigation }: any) {
   const hero = (
     <Reveal index={1}>
       <View style={styles.heroShell}>
-        <LinearGradient colors={[colors.heroTint, colors.surface]} locations={[0, 0.7]} style={styles.hero}>
+        <LinearGradient {...gradients.surface} style={styles.hero}>
           <Segmented
             value={heroView}
             onChange={setHeroView}
@@ -72,18 +72,18 @@ export function HomeScreen({ navigation }: any) {
           />
           {heroView === "calories" ? (
             <Animated.View key="calories" entering={FadeInDown.duration(260)} style={styles.heroBody}>
-              <Ring progress={ratio(totals.calories, goal.calories)} size={ringSize} thickness={compact ? 14 : 16} color={over ? colors.coral : colors.primary}>
+              <Ring progress={ratio(totals.calories, goal.calories)} size={ringSize} thickness={compact ? 14 : 16} color={over ? colors.muted : colors.primary}>
                 <AppText variant={compact ? "h1" : "title"} weight="700">
                   {Math.round(shownRemaining).toLocaleString()}
                 </AppText>
-                <AppText variant="small" weight="500" color={over ? colors.coral : colors.muted}>
+                <AppText variant="small" weight="500" color={over ? colors.muted : colors.muted}>
                   {over ? "Over" : "Remaining"}
                 </AppText>
               </Ring>
               <View style={styles.legend}>
                 <LegendItem color={colors.primary} label="Consumed" value={totals.calories} />
                 {featureFlags.exercise.enabled ? <LegendItem color={dataColors.exercise} label="Burned" value={burned} /> : null}
-                <LegendItem color={colors.periwinkle} label="Goal" value={goal.calories} />
+                <LegendItem color={colors.faint} label="Goal" value={goal.calories} />
               </View>
             </Animated.View>
           ) : (
@@ -447,7 +447,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary
   },
   minus: {
-    backgroundColor: colors.periwinkle
+    backgroundColor: colors.faint
   },
   quickRow: {
     flexDirection: "row",
