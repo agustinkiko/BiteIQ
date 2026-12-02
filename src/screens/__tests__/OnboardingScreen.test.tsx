@@ -156,6 +156,29 @@ describe("OnboardingScreen server profile boundary", () => {
     expect(screen.queryByText("Your goal")).toBeNull();
   });
 
+  it("starts the name field with the name from the sign-in account", async () => {
+    mockUseSession.mockReturnValue({
+      data: { user: { id: "user-b", name: "Jerico Agustin" } },
+      isPending: false
+    } as ReturnType<typeof authClient.useSession>);
+    repository.get.mockResolvedValue(null);
+    renderOnboarding();
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start tracking" }).props.accessibilityState?.disabled).toBe(false));
+    expect(screen.getByLabelText("Name").props.value).toBe("Jerico Agustin");
+  });
+
+  it("lets the saved profile name win over the sign-in account name", async () => {
+    mockUseSession.mockReturnValue({
+      data: { user: { id: "user-b", name: "Account Name" } },
+      isPending: false
+    } as ReturnType<typeof authClient.useSession>);
+    repository.get.mockResolvedValue({ ...profileA, displayName: "Saved Name" });
+    renderOnboarding();
+
+    await waitFor(() => expect(screen.getByLabelText("Name").props.value).toBe("Saved Name"));
+  });
+
   it("reloads an existing User B profile and goal in user-scoped query caches", async () => {
     const profile = {
       userId: "server-returned-id",
