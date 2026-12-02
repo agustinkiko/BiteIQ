@@ -2,14 +2,14 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../base
-nameSuffix: -release-6
+nameSuffix: -release-7
 images:
   - name: ghcr.io/example/biteiq-api
     newName: ghcr.io/agustinkiko/biteiq-api
-    newTag: main-7efbd9f557f90ac45c775225377eceb017f4c29d-7
+    newTag: main-ec7eae7b6463a4eb1058399f72308ceffb810224-10
   - name: ghcr.io/example/biteiq-web
     newName: ghcr.io/agustinkiko/biteiq-web
-    newTag: main-7efbd9f557f90ac45c775225377eceb017f4c29d-7
+    newTag: main-ec7eae7b6463a4eb1058399f72308ceffb810224-10
 patches:
   - patch: |-
       $patch: delete

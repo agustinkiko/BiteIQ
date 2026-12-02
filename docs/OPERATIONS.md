@@ -2,7 +2,7 @@
 
 ## Homelab Flux release
 
-The live homelab target is `https://biteiq.jericoagustin.com`. The
+The live homelab target is `https://openbowl.jericoagustin.com`. The
 `biteiq.home.arpa` files below remain generic private examples, not the selected
 live hostname. Use the `deploy/k8s/homelab` stages for this release.
 
