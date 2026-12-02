@@ -1,7 +1,7 @@
 import { PropsWithChildren } from "react";
 import { StyleSheet, Text, TextProps } from "react-native";
 
-import { colors, fonts, typography } from "@/config/theme";
+import { colors, displayFont, displayVariants, fonts, typography } from "@/config/theme";
 
 type Variant = keyof typeof typography;
 
@@ -12,15 +12,16 @@ type Props = PropsWithChildren<TextProps & {
 }>;
 
 /**
- * Every weight is its own Inter file, so weight selects the family rather
- * than `fontWeight` — setting both makes browsers synthesize a double bold.
+ * Every weight is its own font file, so weight selects the family rather
+ * than `fontWeight`; setting both makes browsers synthesize a double bold.
+ * Display variants always use Fraunces 600, so `weight` only affects DM Sans.
  */
 export function AppText({ children, variant = "body", color = colors.ink, weight = "400", style, ...rest }: Props) {
   return (
     <Text
       style={[
         styles.base,
-        { fontFamily: fonts[weight], fontSize: typography[variant], lineHeight: lineHeights[variant], letterSpacing: tracking[variant], color },
+        { fontFamily: displayVariants.includes(variant) ? displayFont : fonts[weight], fontSize: typography[variant], lineHeight: lineHeights[variant], letterSpacing: tracking[variant], color },
         style
       ]}
       {...rest}
@@ -31,26 +32,26 @@ export function AppText({ children, variant = "body", color = colors.ink, weight
 }
 
 const lineHeights: Record<Variant, number> = {
-  display: 50,
-  title: 38,
+  display: 44,
+  title: 36,
   h1: 30,
-  h2: 25,
+  h2: 24,
   h3: 22,
   body: 22,
   small: 18,
-  tiny: 15
+  tiny: 16
 };
 
 /** Big type tightens, small type opens up. */
 const tracking: Record<Variant, number> = {
-  display: -1.3,
-  title: -0.8,
-  h1: -0.4,
-  h2: -0.2,
-  h3: -0.1,
+  display: -0.8,
+  title: -0.5,
+  h1: -0.3,
+  h2: -0.1,
+  h3: 0,
   body: 0,
   small: 0,
-  tiny: 0.1
+  tiny: 0.2
 };
 
 const styles = StyleSheet.create({

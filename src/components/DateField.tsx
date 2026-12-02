@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 import { AppText } from "@/components/AppText";
+import { Overline } from "@/components/Overline";
 import { Button } from "@/components/Button";
 import { noBrowserOutline } from "@/components/TextField";
 import { colors, elevation, radius, spacing } from "@/config/theme";
@@ -62,9 +63,7 @@ export function DateField({ label, value, onChange, error, maxDate = todayKey() 
 
   return (
     <View style={styles.wrap}>
-      <AppText variant="small" color={colors.muted} weight="600">
-        {label}
-      </AppText>
+      <Overline>{label}</Overline>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
@@ -170,7 +169,7 @@ function DayButton({ view, day, chosen, maxDate, onPick }: { view: Month; day: n
       onPress={() => onPick(key)}
       style={[styles.day, selected ? styles.chosen : null]}
     >
-      <AppText weight={selected ? "700" : "500"} color={selected ? colors.onPrimary : disabled ? colors.periwinkle : colors.ink}>
+      <AppText weight={selected ? "700" : "500"} color={selected ? colors.onPrimary : disabled ? colors.faint : colors.ink}>
         {`${day}`}
       </AppText>
     </Pressable>
@@ -188,7 +187,7 @@ function ArrowButton({ name, label, disabled, onPress }: { name: "chevron-back" 
       onPress={onPress}
       style={styles.arrow}
     >
-      <Ionicons name={name} size={20} color={disabled ? colors.periwinkle : colors.ink} />
+      <Ionicons name={name} size={20} color={disabled ? colors.faint : colors.ink} />
     </Pressable>
   );
 }
@@ -233,11 +232,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    borderRadius: radius.md,
+    borderRadius: radius.button,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
+    borderColor: colors.border,
     backgroundColor: colors.surface,
-    paddingHorizontal: spacing.lg - 2
+    paddingHorizontal: spacing.lg + 2
   },
   invalid: { borderColor: colors.danger },
   backdrop: { flex: 1, alignItems: "center", justifyContent: "center", padding: spacing.xl, backgroundColor: colors.scrim },

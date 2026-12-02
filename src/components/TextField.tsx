@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Platform, StyleProp, StyleSheet, TextInput, TextInputProps, TextStyle, View, ViewStyle } from "react-native";
 
 import { AppText } from "@/components/AppText";
+import { Overline } from "@/components/Overline";
 import { colors, fonts, radius, spacing } from "@/config/theme";
 
 type Props = TextInputProps & {
@@ -18,9 +19,7 @@ export function TextField({ label, error, style, containerStyle, onFocus, onBlur
   return (
     <View style={[styles.wrap, containerStyle]}>
       {label ? (
-        <AppText variant="small" color={colors.muted} weight="600">
-          {label}
-        </AppText>
+        <Overline>{label}</Overline>
       ) : null}
       <TextInput
         accessibilityLabel={label}
@@ -61,11 +60,11 @@ const styles = StyleSheet.create({
     minHeight: 52,
     width: "100%",
     minWidth: 0,
-    borderRadius: radius.md,
+    borderRadius: radius.button,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
+    borderColor: colors.border,
     backgroundColor: colors.surface,
-    paddingHorizontal: spacing.lg - 2,
+    paddingHorizontal: spacing.lg + 2,
     color: colors.ink,
     fontFamily: fonts["500"],
     fontSize: 16

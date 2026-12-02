@@ -21,7 +21,7 @@ type Props = PropsWithChildren<{
  * inside the ring, which is how every macro/calorie readout in the app shows
  * its number. The arc sweeps from empty on mount and eases between values.
  */
-export function Ring({ progress, size, thickness = 8, color = colors.primary, trackColor = colors.lavender, children }: Props) {
+export function Ring({ progress, size, thickness = 8, color = colors.primary, trackColor = colors.track, children }: Props) {
   const radius = (size - thickness) / 2;
   const circumference = 2 * Math.PI * radius;
   const clamped = Math.max(0, Math.min(1, progress));

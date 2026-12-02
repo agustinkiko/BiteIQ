@@ -26,8 +26,8 @@ export function AmbientGlow({ height = 420 }: Props) {
             <Stop offset="1" stopColor={colors.primary} stopOpacity={0} />
           </RadialGradient>
           <RadialGradient id={`${id}-violet`} cx="92%" cy="10%" rx="60%" ry="55%">
-            <Stop offset="0" stopColor={colors.violet} stopOpacity={0.06} />
-            <Stop offset="1" stopColor={colors.blue} stopOpacity={0} />
+            <Stop offset="0" stopColor={colors.primaryBright} stopOpacity={0.06} />
+            <Stop offset="1" stopColor={colors.primaryBright} stopOpacity={0} />
           </RadialGradient>
         </Defs>
         <Rect width="100%" height="100%" fill={`url(#${id}-primary)`} />

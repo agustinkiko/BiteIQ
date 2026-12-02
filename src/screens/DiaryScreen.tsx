@@ -101,7 +101,7 @@ export function DiaryScreen({ navigation }: any) {
               Calorie left
             </AppText>
             <Pressable accessibilityRole="button" accessibilityLabel="Edit goal" hitSlop={10} onPress={() => navigation.navigate("Goals")}>
-              <AppText variant="h3" weight="700" color={remaining < 0 ? colors.coral : colors.ink}>
+              <AppText variant="h3" weight="700" color={remaining < 0 ? colors.muted : colors.ink}>
                 {remaining < 0 ? "Over" : `${Math.round(leftShare * 100)}%`}
               </AppText>
             </Pressable>
@@ -334,7 +334,7 @@ function WaterSection({
 function EquationBlock({ value, label, strong, negative }: { value: number; label: string; strong?: boolean; negative?: boolean }) {
   return (
     <View style={styles.equationBlock}>
-      <AppText variant="small" weight={strong ? "700" : "500"} color={negative ? colors.coral : colors.ink}>
+      <AppText variant="small" weight={strong ? "700" : "500"} color={negative ? colors.muted : colors.ink}>
         {Math.round(value).toLocaleString()}
       </AppText>
       <AppText variant="tiny" color={colors.muted}>
@@ -500,7 +500,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary
   },
   waterButtonMuted: {
-    backgroundColor: colors.periwinkle
+    backgroundColor: colors.faint
   },
   nutritionLink: {
     minHeight: 68,

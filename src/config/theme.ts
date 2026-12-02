@@ -1,62 +1,90 @@
 /**
- * OpenBowl design tokens — a light theme after the "My Fitness Pal Redesign"
- * Figma: a pale blue-grey canvas, white cards with soft shadows, and one
- * brand blue for actions, navigation, and the calorie ring.
+ * OpenBowl design tokens: "Shared Table", from the Penpot file's Tokens board
+ * (page "Shared Table — Build-out"). Warm cream canvas, brick-to-apricot
+ * gradients for actions and hero cards, Fraunces for headlines and big
+ * numbers, DM Sans for everything else.
  *
- * Macro and meal colors are data colors: they only ever encode protein,
- * carbs, fat, or a meal slot, never UI state.
+ * Gradient rules from that board: gradients go on buttons, the snap button,
+ * selected segments, hero cards, sign-in and big progress fills. Never on body
+ * text, icons, borders, errors or data colors (those only fade within one hue).
  */
 export const colors = {
-  background: "#F4F6FB",
-  backgroundElevated: "#FFFFFF",
-  surface: "#FFFFFF",
-  surfaceRaised: "#EEF1F8",
-  surfaceMuted: "#F7F8FC",
-  ink: "#1B2130",
-  muted: "#687085",
-  subtle: "#99A0B3",
-  border: "#E7EAF2",
-  borderStrong: "#D4D9E6",
-  primary: "#2563EB",
-  /** Lighter end of the brand gradient. */
-  primaryBright: "#5B8DEF",
-  primaryDark: "#DDE7FD",
-  primarySoft: "#2563EB14",
-  primaryLine: "#2563EB66",
+  /** Flat stand-in for the canvas gradient, e.g. behind navigator transitions. */
+  background: "#FBF6EE",
+  backgroundElevated: "#FFFDF9",
+  surface: "#FFFDF9",
+  /** "Surface 2": quiet filled controls, e.g. a secondary button. */
+  surfaceRaised: "#F3EADC",
+  /** "Track": unfilled meters, segmented tracks, chip fills. */
+  surfaceMuted: "#EFE4D4",
+  track: "#EFE4D4",
+  ink: "#2B1E16",
+  muted: "#7A6658",
+  subtle: "#B4A394",
+  /** Disabled glyphs and inactive tab icons. */
+  faint: "#C9BDB2",
+  border: "#EADFCF",
+  borderStrong: "#DCCFB9",
+  /** Flat stand-in for the action gradient (focus rings, links, spinners). */
+  primary: "#C2502F",
+  primaryBright: "#EE9A55",
+  /** Tinted fill behind a selected chip or the shared-recipe badge. */
+  primarySoft: "#F8DED3",
+  primaryLine: "#E9A58C",
+  /** Text on the soft tint. */
+  primaryDeep: "#9A3A1E",
   onPrimary: "#FFFFFF",
-  /** Segmented-control track and the hero card's upper wash. */
-  lavender: "#E8ECF8",
-  heroTint: "#EEF0FC",
-  /** Inactive tab icons. */
-  periwinkle: "#B7BEE0",
-  accent: "#F2A33A",
-  coral: "#E0445E",
-  gold: "#F2A33A",
-  goldSoft: "#FCE9CC",
-  blue: "#2563EB",
-  teal: "#4DB6AC",
-  violet: "#6C2BB0",
-  success: "#1F9D6B",
-  warning: "#D9820B",
-  warningSoft: "#D9820B14",
-  danger: "#E0445E",
+  /** Muted text on the sunset gradient. */
+  onSunsetMuted: "#FBE0D5",
+  /** Sage: the only "good" color, used sparingly. */
+  accent: "#5E7D4A",
+  success: "#5E7D4A",
+  successDeep: "#3F5A31",
+  successSoft: "#E4EDD9",
+  /** Over target is warm grey, never red. */
+  warning: "#7A6658",
+  warningSoft: "#F3EADC",
+  danger: "#A93C25",
   onDanger: "#FFFFFF",
-  dangerSoft: "#E0445E12",
-  scrim: "#1B213066"
+  dangerSoft: "#F8DED3",
+  scrim: "#2B1E1666"
 };
 
-/** Data colors. Keep these away from buttons, links, and selection states. */
+/** Data colors. They only ever encode nutrients or meals, never UI state. */
 export const dataColors = {
-  protein: colors.accent,
-  carbs: colors.teal,
-  fat: colors.violet,
-  breakfast: colors.accent,
-  lunch: colors.coral,
-  dinner: colors.violet,
-  snack: colors.teal,
-  water: colors.blue,
-  exercise: colors.coral
+  protein: "#9C5B8F",
+  carbs: "#E3A73C",
+  fat: "#4F8A8B",
+  breakfast: "#E3A73C",
+  lunch: "#D9663A",
+  dinner: "#9C5B8F",
+  snack: "#4F8A8B",
+  water: "#4F8A8B",
+  exercise: "#5E7D4A"
 };
+
+/** Two or three colors plus a direction, ready for `expo-linear-gradient`. */
+export type Gradient = {
+  colors: readonly [string, string, ...string[]];
+  start: { x: number; y: number };
+  end: { x: number; y: number };
+};
+
+const diagonal = { start: { x: 0, y: 0 }, end: { x: 1, y: 1 } };
+const vertical = { start: { x: 0.5, y: 0 }, end: { x: 0.5, y: 1 } };
+
+export const gradients = {
+  /** Hero cards: today's calories, the daily target. */
+  sunset: { colors: ["#A93C25", "#D9663A", "#EFA25E"], ...diagonal },
+  /** Buttons, the snap button, selected segments, the 1-tap +. */
+  action: { colors: ["#B5432A", "#E8864C"], ...diagonal },
+  /** Welcome and sign-in header. */
+  welcome: { colors: ["#A93C25", "#D35E37", "#ECA05D"], ...vertical },
+  /** Screen background: a whisper, top to bottom. */
+  canvas: { colors: ["#FDF9F3", "#F6E6D2"], ...vertical },
+  /** Cards: a whisper, top to bottom. */
+  surface: { colors: ["#FFFEFB", "#FBF2E6"], ...vertical }
+} satisfies Record<string, Gradient>;
 
 export const spacing = {
   xs: 4,
@@ -67,51 +95,66 @@ export const spacing = {
   xxl: 32
 };
 
-/** Tighter on inner elements, softer on containers. */
+/** Badge 11, chip 19, card 22, button 28 (from the Tokens board). */
 export const radius = {
   sm: 8,
-  md: 12,
-  lg: 14,
-  xl: 18,
+  md: 14,
+  badge: 11,
+  lg: 19,
+  chip: 19,
+  xl: 22,
+  card: 22,
+  button: 28,
   pill: 999
 };
 
-/** Soft, cool-tinted lift for white cards on the pale canvas. */
+/**
+ * Cards carry a 1px line and the surface gradient, not a shadow. Shadows are
+ * only for things that float: the snap button, sheets and toasts.
+ */
 export const elevation = {
   card: {
-    shadowColor: "#1E2A55",
-    shadowOpacity: 0.07,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 2
+    borderWidth: 1,
+    borderColor: colors.border
   },
   raised: {
-    shadowColor: "#1E2A55",
-    shadowOpacity: 0.12,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 4
+    shadowColor: "#6B3516",
+    shadowOpacity: 0.16,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 6
   }
 };
 
+/**
+ * Display sizes use Fraunces 600 (Display XL 40/44, L 30/36, M 24/30).
+ * The rest use DM Sans: title 17/24, body 15/22, small 13/18.
+ */
 export const typography = {
-  display: 44,
-  title: 32,
+  display: 40,
+  title: 30,
   h1: 24,
-  h2: 19,
+  h2: 17,
   h3: 16,
   body: 15,
   small: 13,
-  tiny: 11
+  tiny: 12
 };
 
+export type TypographyVariant = keyof typeof typography;
+
+/** Variants set in Fraunces. Everything else is DM Sans. */
+export const displayVariants: readonly TypographyVariant[] = ["display", "title", "h1"];
+
 export const fonts = {
-  "400": "Inter_400Regular",
-  "500": "Inter_500Medium",
-  "600": "Inter_600SemiBold",
-  "700": "Inter_700Bold",
-  "800": "Inter_800ExtraBold"
+  "400": "DMSans_400Regular",
+  "500": "DMSans_500Medium",
+  "600": "DMSans_600SemiBold",
+  "700": "DMSans_700Bold",
+  "800": "DMSans_700Bold"
 } as const;
+
+export const displayFont = "Fraunces_600SemiBold";
 
 export const motion = {
   /** Snappy press feedback. */
