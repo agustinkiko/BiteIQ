@@ -269,6 +269,7 @@ describe("server composition", () => {
         db,
         auth,
         clientOrigins: config.clientOrigins,
+        googleSignIn: false,
         nutritionProviders,
         checkDatabaseHealth: expect.any(Function),
       },

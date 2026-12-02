@@ -1,8 +1,14 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { authClient } from "@/auth/authClient";
+import {
+  GOOGLE_FAILED,
+  isGoogleSignInEnabled,
+  signInWithGoogle,
+  takeGoogleSignInError
+} from "@/auth/googleSignIn";
 import { AmbientGlow } from "@/components/AmbientGlow";
 import { AppText } from "@/components/AppText";
 import { BrandMark } from "@/components/BrandMark";
@@ -16,8 +22,21 @@ import { colors, layout, radius, spacing } from "@/config/theme";
 type SignInResult = { error?: unknown | null };
 type SignIn = (credentials: { email: string; password: string }) => Promise<SignInResult>;
 
+type GoogleSignIn = {
+  isEnabled: () => Promise<boolean>;
+  signIn: () => Promise<SignInResult>;
+  takeError: () => string | undefined;
+};
+
 type Props = {
   signIn?: SignIn;
+  google?: GoogleSignIn;
+};
+
+const defaultGoogle: GoogleSignIn = {
+  isEnabled: isGoogleSignInEnabled,
+  signIn: signInWithGoogle,
+  takeError: takeGoogleSignInError
 };
 
 const INVALID_CREDENTIALS = "Email or password is incorrect.";
@@ -30,12 +49,52 @@ function loginError(error: unknown): string {
   return CONNECTION_ERROR;
 }
 
-export function LoginScreen({ signIn = (credentials) => authClient.signIn.email(credentials) }: Props) {
+export function LoginScreen({
+  signIn = (credentials) => authClient.signIn.email(credentials),
+  google = defaultGoogle
+}: Props) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string>();
+  const [googleEnabled, setGoogleEnabled] = useState(false);
   const submissionLocked = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    const refusal = google.takeError();
+    if (refusal) setError(refusal);
+    // A server that cannot be reached simply shows no Google button.
+    google.isEnabled().then(
+      (enabled) => {
+        if (active) setGoogleEnabled(enabled);
+      },
+      () => undefined
+    );
+    return () => {
+      active = false;
+    };
+  }, [google]);
+
+  async function submitGoogle() {
+    if (submissionLocked.current) return;
+
+    submissionLocked.current = true;
+    setIsSubmitting(true);
+    setError(undefined);
+
+    // On success the browser is already leaving for Google. The lock stays
+    // on, because a second start would replace the state cookie of the first.
+    try {
+      const result = await google.signIn();
+      if (!result.error) return;
+      setError(GOOGLE_FAILED);
+    } catch {
+      setError(CONNECTION_ERROR);
+    }
+    submissionLocked.current = false;
+    setIsSubmitting(false);
+  }
 
   async function submit() {
     if (submissionLocked.current || !email.trim() || !password) return;
@@ -102,6 +161,15 @@ export function LoginScreen({ signIn = (credentials) => authClient.signIn.email(
             onPress={submit}
             disabled={isSubmitting || !email.trim() || !password}
           />
+          {googleEnabled ? (
+            <Button
+              label="Continue with Google"
+              icon="logo-google"
+              variant="secondary"
+              onPress={submitGoogle}
+              disabled={isSubmitting}
+            />
+          ) : null}
         </Card>
       </Reveal>
     </Screen>

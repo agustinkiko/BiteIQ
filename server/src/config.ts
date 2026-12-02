@@ -9,6 +9,14 @@ export type ServerConfig = {
   appUrl: string;
   clientOrigins: string[];
   usdaApiKey?: string;
+  google?: GoogleSignInConfig;
+};
+
+export type GoogleSignInConfig = {
+  clientId: string;
+  clientSecret: string;
+  /** Lowercase addresses. Never empty: an open list would let any Google account in. */
+  allowedEmails: string[];
 };
 
 const environmentSchema = z.object({
@@ -20,6 +28,9 @@ const environmentSchema = z.object({
   APP_URL: z.string().url("APP_URL must be a valid URL"),
   CLIENT_ORIGINS: z.string().default("http://localhost:8081"),
   USDA_FDC_API_KEY: z.string().trim().optional(),
+  GOOGLE_CLIENT_ID: z.string().trim().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().trim().optional(),
+  GOOGLE_ALLOWED_EMAILS: z.string().trim().optional(),
 });
 
 export function loadConfig(env: NodeJS.ProcessEnv): ServerConfig {
@@ -51,6 +62,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): ServerConfig {
     );
   }
 
+  const google = parseGoogleSignIn(parsed.data);
+
   return {
     nodeEnv: NODE_ENV,
     host: HOST,
@@ -60,7 +73,46 @@ export function loadConfig(env: NodeJS.ProcessEnv): ServerConfig {
     appUrl: APP_URL,
     clientOrigins,
     ...(USDA_FDC_API_KEY ? { usdaApiKey: USDA_FDC_API_KEY } : {}),
+    ...(google ? { google } : {}),
   };
+}
+
+function parseGoogleSignIn(env: {
+  GOOGLE_CLIENT_ID?: string | undefined;
+  GOOGLE_CLIENT_SECRET?: string | undefined;
+  GOOGLE_ALLOWED_EMAILS?: string | undefined;
+}): GoogleSignInConfig | undefined {
+  const clientId = env.GOOGLE_CLIENT_ID ?? "";
+  const clientSecret = env.GOOGLE_CLIENT_SECRET ?? "";
+  const allowedEmails = (env.GOOGLE_ALLOWED_EMAILS ?? "")
+    .split(",")
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (!clientId && !clientSecret && allowedEmails.length === 0) {
+    return undefined;
+  }
+
+  if (!clientId || !clientSecret) {
+    throw new Error(
+      "Invalid server configuration: GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together",
+    );
+  }
+
+  if (allowedEmails.length === 0) {
+    throw new Error(
+      "Invalid server configuration: GOOGLE_ALLOWED_EMAILS must list at least one address when Google sign-in is on",
+    );
+  }
+
+  const invalid = allowedEmails.find((email) => !z.string().email().safeParse(email).success);
+  if (invalid !== undefined) {
+    throw new Error(
+      "Invalid server configuration: GOOGLE_ALLOWED_EMAILS must be a comma-separated list of email addresses",
+    );
+  }
+
+  return { clientId, clientSecret, allowedEmails };
 }
 
 function isExpoWildcardOrigin(origin: string): boolean {
