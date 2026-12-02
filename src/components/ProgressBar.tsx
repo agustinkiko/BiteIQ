@@ -8,10 +8,11 @@ type Props = {
   value: number;
   color?: string;
   height?: number;
+  trackColor?: string;
 };
 
 /** A thin meter that fills from the left on mount and eases between values. */
-export function ProgressBar({ value, color = colors.primary, height = 8 }: Props) {
+export function ProgressBar({ value, color = colors.primary, height = 8, trackColor }: Props) {
   const clamped = Math.min(1, Math.max(0, value));
   const fill = useSharedValue(0);
 
@@ -22,7 +23,7 @@ export function ProgressBar({ value, color = colors.primary, height = 8 }: Props
   const fillStyle = useAnimatedStyle(() => ({ width: `${fill.value * 100}%` }));
 
   return (
-    <View style={[styles.track, { height }]}>
+    <View style={[styles.track, { height }, trackColor ? { backgroundColor: trackColor } : null]}>
       <Animated.View style={[styles.fill, { backgroundColor: color }, fillStyle]} />
     </View>
   );

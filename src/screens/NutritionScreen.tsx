@@ -1,6 +1,6 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useQueries } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
 
@@ -9,39 +9,61 @@ import { AppText } from "@/components/AppText";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { MacroPie, PieSlice } from "@/components/MacroPie";
-import { MacroRings, macroColors } from "@/components/MacroRings";
 import { Reveal } from "@/components/motion";
+import { Overline } from "@/components/Overline";
 import { ProgressBar } from "@/components/ProgressBar";
 import { Screen } from "@/components/Screen";
-import { ScreenHeader } from "@/components/ScreenHeader";
-import { Segmented } from "@/components/Segmented";
-import { colors, dataColors, elevation, motion, radius, spacing } from "@/config/theme";
+import { ScreenTitle } from "@/components/ScreenTitle";
+import { colors, dataColors, motion, radius, spacing } from "@/config/theme";
 import { useDayLog } from "@/hooks/useDayLog";
 import { useServerDayLog } from "@/hooks/useServerDayLog";
 import { DiaryDay, diaryRepository } from "@/repositories/diaryRepository";
-import { formatDiaryDate, formatShortDate, recentDateKeys } from "@/services/dates";
-import { caloriesForType, goalMacroSplit, ratio } from "@/services/nutritionMath";
+import { formatShortDate, fromDateKey, recentDateKeys } from "@/services/dates";
+import { ratio } from "@/services/nutritionMath";
 import { useAppStore } from "@/store/useAppStore";
-import { DailyLog, Goal, MealType, NutritionEstimate } from "@/types/domain";
+import { Goal, NutritionEstimate } from "@/types/domain";
 import { RootStackParamList } from "@/types/navigation";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Nutrition">;
 
-type Tab = "calories" | "nutrients" | "macros";
+/**
+ * A day's total for one nutrient. A total is only "measured" when every food
+ * logged that day reports the nutrient; otherwise the sum would understate it,
+ * so the screen says "Not reported" instead of a number.
+ */
+type Reading =
+  | { kind: "measured"; value: number }
+  | { kind: "missing"; unreportedFoods: number; foods: number };
 
-const mealTypes: MealType[] = ["breakfast", "lunch", "dinner", "snack"];
+type MacroRow = {
+  key: string;
+  label: string;
+  reading: Reading;
+  kcalPerGram: number;
+  target: number;
+  color: string;
+};
+
+type NutrientRow = {
+  key: string;
+  label: string;
+  reading: Reading;
+  unit: "g" | "mg";
+  /** General daily reference value, not a personal target. */
+  target?: number;
+};
 
 export function NutritionScreen({ navigation, route }: Props) {
   const { date } = route.params;
-  const [tab, setTab] = useState<Tab>("macros");
-  const { log, totals } = useDayLog(date);
+  const { totals } = useDayLog(date);
   const server = useServerDayLog(date);
   const goal = useAppStore((state) => state.goal);
+  const dayLabel = fromDateKey(date).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 
   if (!server.day) {
     return (
       <Screen contentStyle={styles.screen}>
-        <ScreenHeader title="Nutrition" subtitle={formatDiaryDate(date)} onBack={() => navigation.goBack()} />
+        <ScreenTitle title="Nutrition" subtitle={dayLabel} onBack={() => navigation.goBack()} />
         {server.isError ? (
           <>
             <AppText accessibilityRole="alert">Nutrition could not be loaded. Try again.</AppText>
@@ -54,9 +76,17 @@ export function NutritionScreen({ navigation, route }: Props) {
     );
   }
 
+  const day = server.day;
+  const macros = macroRows(day, totals, goal);
+  const nutrients = nutrientRows(day, totals);
+
   return (
     <Screen contentStyle={styles.screen}>
-      <ScreenHeader title="Nutrition" onBack={() => navigation.goBack()} />
+      <ScreenTitle
+        title="Nutrition"
+        subtitle={`${dayLabel} · ${Math.round(totals.calories).toLocaleString()} kcal`}
+        onBack={() => navigation.goBack()}
+      />
 
       {server.isError ? (
         <>
@@ -65,147 +95,144 @@ export function NutritionScreen({ navigation, route }: Props) {
         </>
       ) : null}
 
-      <Segmented
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: "calories", label: "Calories" },
-          { value: "nutrients", label: "Nutrients" },
-          { value: "macros", label: "Macros" }
-        ]}
-      />
+      {day.entries.length === 0 ? <AppText color={colors.muted}>Nothing logged for this day yet.</AppText> : null}
 
-      <View style={styles.dayView}>
-        <AppText variant="tiny" color={colors.muted}>
-          Day view
+      <Reveal index={0}>
+        <MacroDonut macros={macros} calories={totals.calories} />
+      </Reveal>
+
+      <Reveal index={1} style={styles.section}>
+        <Overline>Against your targets</Overline>
+        <Card style={styles.targets}>
+          {macros.map((macro) => (
+            <View key={macro.key} style={styles.target}>
+              <View style={styles.line}>
+                <AppText weight="700" style={styles.flex}>{macro.label}</AppText>
+                {macro.reading.kind === "measured" ? (
+                  <AppText variant="small" color={macro.reading.value > macro.target ? colors.warning : colors.muted}>
+                    {`${formatAmount(macro.reading.value)} / ${formatAmount(macro.target)} g`}
+                  </AppText>
+                ) : <NotReported />}
+              </View>
+              {macro.reading.kind === "measured" ? (
+                // Over target is warm grey, never red.
+                <ProgressBar value={ratio(macro.reading.value, macro.target)} color={macro.reading.value > macro.target ? colors.warning : macro.color} height={8} />
+              ) : null}
+            </View>
+          ))}
+        </Card>
+      </Reveal>
+
+      <Reveal index={2} style={styles.section}>
+        <Overline>More nutrients</Overline>
+        <Card style={styles.table}>
+          {nutrients.map((row, index) => (
+            <View key={row.key} style={[styles.tableRow, index > 0 ? styles.divider : null]}>
+              <AppText style={styles.flex}>{row.label}</AppText>
+              {row.reading.kind === "measured" ? (
+                <AppText weight="700" color={row.target !== undefined && row.reading.value > row.target ? colors.warning : colors.ink}>
+                  {`${formatAmount(row.reading.value)}${row.target !== undefined ? ` / ${formatAmount(row.target)}` : ""} ${row.unit}`}
+                </AppText>
+              ) : <NotReported />}
+            </View>
+          ))}
+        </Card>
+        {[...macros, ...nutrients].map((row) => (
+          row.reading.kind === "missing" && row.reading.unreportedFoods > 0 && row.reading.unreportedFoods < row.reading.foods ? (
+            <AppText key={row.key} variant="small" color={colors.muted}>
+              {partialNote(row.reading.unreportedFoods, row.label)}
+            </AppText>
+          ) : null
+        ))}
+        <AppText variant="small" color={colors.muted}>
+          Fiber, sodium and saturated fat targets are general daily reference values, not personal ones.
         </AppText>
-        <AppText variant="h3" weight="700">
-          {formatDiaryDate(date)}
-        </AppText>
-      </View>
+      </Reveal>
 
-      {server.day.entries.length === 0 ? <AppText color={colors.muted} style={styles.centered}>Nothing logged for this day yet.</AppText> : null}
-
-      {tab === "macros" ? <MacrosTab totals={totals} goal={goal} /> : null}
-      {tab === "calories" ? <CaloriesTab date={date} log={log} totals={totals} goalCalories={goal.calories} /> : null}
-      {tab === "nutrients" ? <NutrientsTab totals={totals} goal={goal} day={server.day} /> : null}
+      <Reveal index={3} style={styles.section}>
+        <Overline>Last 7 days</Overline>
+        <WeeklyCalories date={date} goalCalories={goal.calories} />
+      </Reveal>
     </Screen>
   );
 }
 
-function MacrosTab({ totals, goal }: { totals: NutritionEstimate; goal: Goal }) {
-  // Shares follow calorie contribution, which is how macro splits are
-  // conventionally reported — grams alone would overstate carbs and protein.
-  const macroCalories = totals.proteinGrams * 4 + totals.carbGrams * 4 + totals.fatGrams * 9;
-  const share = (kcal: number) => (macroCalories > 0 ? Math.round((kcal / macroCalories) * 100) : 0);
-  const target = goalMacroSplit(goal);
-  const rows = [
-    { key: "protein", label: "Protein", value: totals.proteinGrams, target: goal.proteinGrams, share: share(totals.proteinGrams * 4), color: macroColors.protein },
-    { key: "carbs", label: "Carbohydrates", value: totals.carbGrams, target: goal.carbGrams, share: share(totals.carbGrams * 4), color: macroColors.carbs },
-    { key: "fat", label: "Fats", value: totals.fatGrams, target: goal.fatGrams, share: share(totals.fatGrams * 9), color: macroColors.fat }
+function macroRows(day: DiaryDay, totals: NutritionEstimate, goal: Goal): MacroRow[] {
+  return [
+    { key: "protein", label: "Protein", reading: readNutrient(day, "protein", totals.proteinGrams), kcalPerGram: 4, target: goal.proteinGrams, color: dataColors.protein },
+    { key: "carbohydrate", label: "Carbs", reading: readNutrient(day, "carbohydrate", totals.carbGrams), kcalPerGram: 4, target: goal.carbGrams, color: dataColors.carbs },
+    { key: "fat", label: "Fat", reading: readNutrient(day, "fat", totals.fatGrams), kcalPerGram: 9, target: goal.fatGrams, color: dataColors.fat }
   ];
+}
+
+function nutrientRows(day: DiaryDay, totals: NutritionEstimate): NutrientRow[] {
+  return [
+    { key: "fiber", label: "Fiber", reading: readNutrient(day, "fiber", totals.fiberGrams), unit: "g", target: 30 },
+    { key: "sodium", label: "Sodium", reading: readNutrient(day, "sodium", totals.sodiumMg), unit: "mg", target: 2300 },
+    { key: "sugar", label: "Sugars", reading: readNutrient(day, "sugar", totals.sugarGrams), unit: "g" },
+    { key: "saturated_fat", label: "Saturated fat", reading: readNutrient(day, "saturated_fat", totals.saturatedFatGrams), unit: "g", target: 20 },
+    { key: "cholesterol", label: "Cholesterol", reading: readNutrient(day, "cholesterol", totals.cholesterolMg), unit: "mg" },
+    { key: "potassium", label: "Potassium", reading: readNutrient(day, "potassium", totals.potassiumMg), unit: "mg" }
+  ];
+}
+
+function readNutrient(day: DiaryDay, key: string, value: number | undefined): Reading {
+  const foods = day.entries.length;
+  if (foods === 0) return { kind: "measured", value: 0 };
+  const unreportedFoods = day.entries.filter((entry) => entry.nutrientSnapshot[key] === undefined).length;
+  if (unreportedFoods > 0 || day.summary.nutrientTotals[key] === undefined || value === undefined) {
+    return { kind: "missing", unreportedFoods, foods };
+  }
+  return { kind: "measured", value };
+}
+
+function partialNote(unreportedFoods: number, label: string) {
+  const foods = unreportedFoods === 1 ? "1 food today doesn't" : `${unreportedFoods} foods today don't`;
+  return `${foods} report ${label.toLowerCase()}, so no total is shown.`;
+}
+
+function formatAmount(value: number) {
+  return Math.round(value).toLocaleString();
+}
+
+function NotReported() {
+  return (
+    <View style={styles.notReported}>
+      <AppText variant="tiny" weight="700" color={colors.muted}>Not reported</AppText>
+    </View>
+  );
+}
+
+/** Calories in the middle, each macro's share of them around it. */
+function MacroDonut({ macros, calories }: { macros: MacroRow[]; calories: number }) {
+  // Shares follow calorie contribution, which is how macro splits are
+  // conventionally reported; grams alone would overstate carbs and protein.
+  const kcal = (macro: MacroRow) => (macro.reading.kind === "measured" ? macro.reading.value * macro.kcalPerGram : 0);
+  const macroCalories = macros.reduce((sum, macro) => sum + kcal(macro), 0);
+  const slices: PieSlice[] = macros.map((macro) => ({ key: macro.key, label: macro.label, value: kcal(macro), color: macro.color }));
 
   return (
-    <Reveal index={0}>
-      <Card style={styles.card}>
-        <MacroRings totals={totals} goal={goal} size={84} showRemaining={false} />
-        <View style={styles.divider} />
-        <AppText variant="h3" weight="700">
-          Against your targets
-        </AppText>
-        {rows.map((row) => (
-          <View key={row.key} style={styles.targetRow}>
-            <View style={styles.targetHead}>
-              <View style={[styles.swatch, { backgroundColor: row.color }]} />
-              <AppText style={styles.flex}>{row.label}</AppText>
-              <AppText variant="small" color={colors.muted}>{row.share}% of kcal</AppText>
-              <AppText weight="600" style={styles.targetValue}>
-                {Math.round(row.value)}g of {Math.round(row.target)}g
+    <Card style={styles.donutCard}>
+      <MacroPie slices={slices} size={128} innerRatio={0.66}>
+        <AppText variant="h1">{Math.round(calories).toLocaleString()}</AppText>
+        <AppText variant="tiny" color={colors.muted}>kcal</AppText>
+      </MacroPie>
+      <View style={styles.legend}>
+        {macros.map((macro) => (
+          <View key={macro.key} style={styles.legendItem}>
+            <View style={[styles.legendDot, { backgroundColor: macro.color }]} />
+            <View style={styles.flex}>
+              <AppText weight="700">{macro.label}</AppText>
+              <AppText variant="small" color={colors.muted}>
+                {macro.reading.kind === "measured"
+                  ? `${formatAmount(macro.reading.value)} g · ${macroCalories > 0 ? Math.round((kcal(macro) / macroCalories) * 100) : 0}% of kcal`
+                  : "Not reported"}
               </AppText>
             </View>
-            <ProgressBar value={ratio(row.value, row.target)} color={row.value > row.target ? colors.muted : row.color} height={6} />
           </View>
         ))}
-        <AppText variant="tiny" color={colors.muted}>
-          Goal split: {target.protein}% protein / {target.carbs}% carbs / {target.fat}% fat
-        </AppText>
-      </Card>
-    </Reveal>
-  );
-}
-
-function CaloriesTab({
-  date,
-  log,
-  totals,
-  goalCalories
-}: {
-  date: string;
-  log: DailyLog;
-  totals: NutritionEstimate;
-  goalCalories: number;
-}) {
-  const slices: PieSlice[] = mealTypes.map((mealType) => ({
-    key: mealType,
-    label: mealType === "snack" ? "Snacks" : mealType.slice(0, 1).toUpperCase() + mealType.slice(1),
-    value: caloriesForType(log, mealType),
-    color: dataColors[mealType]
-  }));
-  const eatenPercent = goalCalories > 0 ? Math.round((totals.calories / goalCalories) * 100) : 0;
-  const remaining = goalCalories - totals.calories;
-  // The ring is scaled to the goal: meals fill their share and the rest stays grey.
-  const ringSlices: PieSlice[] = totals.calories > 0
-    ? [...slices, { key: "remaining", label: "Remaining", value: Math.max(0, remaining), color: colors.track }]
-    : slices;
-
-  return (
-    <>
-      <Reveal index={0}>
-        <Card style={styles.card}>
-          <View style={styles.donutWrap}>
-            <MacroPie slices={ringSlices} size={196} innerRatio={0.7}>
-              <AppText variant="title" weight="700">
-                {eatenPercent}%
-              </AppText>
-              <AppText variant="tiny" color={colors.muted}>
-                of daily goal
-              </AppText>
-            </MacroPie>
-          </View>
-          <View style={styles.legendGrid}>
-            {slices.map((slice) => (
-              <View key={slice.key} style={styles.legendCell}>
-                <View style={[styles.swatch, styles.legendSwatch, { backgroundColor: slice.color }]} />
-                <View>
-                  <AppText weight="500">{slice.label}</AppText>
-                  <AppText variant="tiny" color={colors.muted}>
-                    {totals.calories > 0 ? Math.round((slice.value / totals.calories) * 100) : 0}% ({Math.round(slice.value)} cal)
-                  </AppText>
-                </View>
-              </View>
-            ))}
-          </View>
-          <View style={styles.summaryRows}>
-            <SummaryRow label="Daily goal" value={`${goalCalories.toLocaleString()} cal`} />
-            <SummaryRow label="Consumed" value={`${Math.round(totals.calories).toLocaleString()} cal`} />
-            <SummaryRow label={remaining < 0 ? "Over" : "Remaining"} value={`${Math.abs(Math.round(remaining)).toLocaleString()} cal`} strong />
-          </View>
-        </Card>
-      </Reveal>
-
-      <Reveal index={1}>
-        <WeeklyCalories date={date} goalCalories={goalCalories} />
-      </Reveal>
-    </>
-  );
-}
-
-function SummaryRow({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
-  return (
-    <View style={styles.summaryRow}>
-      <AppText color={colors.muted}>{label}</AppText>
-      <AppText weight={strong ? "700" : "500"}>{value}</AppText>
-    </View>
+      </View>
+    </Card>
   );
 }
 
@@ -229,11 +256,8 @@ function WeeklyCalories({ date, goalCalories }: { date: string; goalCalories: nu
   const failed = queries.some((query) => query.isError);
 
   return (
-    <Card style={styles.card}>
-      <AppText variant="h3" weight="700">
-        Last 7 days
-      </AppText>
-      {loading ? <AppText>Loading recent days…</AppText> : null}
+    <Card style={styles.week}>
+      {loading ? <AppText variant="small" color={colors.muted}>Loading recent days…</AppText> : null}
       {failed ? (
         <>
           <AppText accessibilityRole="alert" color={colors.warning}>Some days could not be refreshed. Missing days are shown as —.</AppText>
@@ -253,7 +277,7 @@ function WeeklyCalories({ date, goalCalories }: { date: string; goalCalories: nu
                 <ChartBar
                   fraction={day.calories / peak}
                   delay={index * motion.stagger}
-                  color={day.calories > goalCalories ? colors.muted : day.key === date ? colors.primary : colors.faint}
+                  color={day.calories > goalCalories ? colors.warning : day.key === date ? colors.primary : colors.primaryLine}
                 />
               )}
             </View>
@@ -264,66 +288,10 @@ function WeeklyCalories({ date, goalCalories }: { date: string; goalCalories: nu
           </View>
         ))}
       </View>
-      <View style={styles.goalLineNote}>
-        <View style={styles.goalDot} />
-        <AppText variant="tiny" color={colors.muted}>
-          Bars above your {goalCalories} cal goal are highlighted
-        </AppText>
-      </View>
+      <AppText variant="small" color={colors.muted}>
+        Days over your {goalCalories.toLocaleString()} kcal goal are grey.
+      </AppText>
     </Card>
-  );
-}
-
-/** The design's nutrient table: a blue header row, then one line per nutrient with a colored rule under it. */
-function NutrientsTab({ totals, goal, day }: { totals: NutritionEstimate; goal: Goal; day: DiaryDay }) {
-  const rows = [
-    { key: "energy", label: "Calories", value: totals.calories, target: goal.calories, unit: "", color: colors.primary },
-    { key: "protein", label: "Protein", value: totals.proteinGrams, target: goal.proteinGrams, unit: "g", color: dataColors.protein },
-    { key: "carbohydrate", label: "Carbohydrates", value: totals.carbGrams, target: goal.carbGrams, unit: "g", color: dataColors.carbs },
-    { key: "fat", label: "Fat", value: totals.fatGrams, target: goal.fatGrams, unit: "g", color: dataColors.fat },
-    // Reference values, not personal targets.
-    { key: "fiber", label: "Fiber", value: totals.fiberGrams ?? 0, target: 30, unit: "g", color: colors.subtle },
-    { key: "sugar", label: "Sugar", value: totals.sugarGrams ?? 0, target: 50, unit: "g", color: colors.subtle },
-    { key: "sodium", label: "Sodium", value: totals.sodiumMg ?? 0, target: 2300, unit: "mg", color: colors.subtle }
-  ];
-
-  return (
-    <Reveal index={0}>
-      <View style={styles.table}>
-        <View style={styles.tableHeader}>
-          <AppText weight="700" color={colors.onPrimary} style={styles.flex}>Nutrients</AppText>
-          <AppText variant="small" weight="600" color={colors.onPrimary} style={styles.totalColumn}>Total / Goal</AppText>
-          <AppText variant="small" weight="600" color={colors.onPrimary} style={styles.leftColumn}>Left</AppText>
-        </View>
-        {rows.map((row) => {
-          const reported = row.key === "energy" || day.entries.length === 0 || day.summary.nutrientTotals[row.key] !== undefined;
-          const partial = reported && row.key !== "energy" && day.entries.some((entry) => entry.nutrientSnapshot[row.key] === undefined);
-          const left = Math.round(row.target) - Math.round(row.value);
-          return (
-            <View key={row.label} style={styles.tableRow}>
-              <View style={styles.tableCells}>
-                <AppText style={styles.flex}>{row.label}</AppText>
-                <AppText variant="small" weight="600" style={styles.totalColumn}>
-                  {reported ? `${Math.round(row.value)}${row.unit}${partial ? " (partial)" : ` / ${Math.round(row.target)}${row.unit}`}` : "Not reported"}
-                </AppText>
-                <AppText variant="small" color={left < 0 ? colors.muted : colors.muted} style={styles.leftColumn}>
-                  {reported && !partial ? `${left}${row.unit}` : "—"}
-                </AppText>
-              </View>
-              {reported && !partial ? <ProgressBar value={ratio(row.value, row.target)} color={row.value > row.target ? colors.muted : row.color} height={3} /> : <View style={styles.tableRule} />}
-            </View>
-          );
-        })}
-        <View style={styles.tableFoot}>
-          <AppText variant="tiny" color={colors.muted}>
-            Not reported means the source did not supply this nutrient. Partial totals include only foods with reported values.
-          </AppText>
-          <AppText variant="tiny" color={colors.muted}>
-            Fiber, sugar, and sodium use general daily reference values, not personal targets.
-          </AppText>
-        </View>
-      </View>
-    </Reveal>
   );
 }
 
@@ -343,108 +311,67 @@ function ChartBar({ fraction, delay, color }: { fraction: number; delay: number;
 
 const styles = StyleSheet.create({
   screen: {
-    gap: spacing.md
-  },
-  centered: {
-    textAlign: "center"
+    gap: spacing.lg
   },
   flex: {
     flex: 1
   },
-  dayView: {
-    alignItems: "center"
+  section: {
+    gap: spacing.sm
   },
-  card: {
+  donutCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.lg
+  },
+  legend: {
+    flex: 1,
     gap: spacing.md
   },
-  divider: {
-    height: 1,
-    backgroundColor: colors.border
-  },
-  swatch: {
-    width: 12,
-    height: 12,
-    borderRadius: 3
-  },
-  targetRow: {
-    gap: spacing.sm
-  },
-  targetHead: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm
-  },
-  targetValue: {
-    minWidth: 96,
-    textAlign: "right"
-  },
-  donutWrap: {
-    alignItems: "center",
-    paddingVertical: spacing.sm
-  },
-  legendGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    rowGap: spacing.md
-  },
-  legendCell: {
-    width: "50%",
+  legendItem: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: spacing.sm
   },
-  legendSwatch: {
-    marginTop: 4
+  legendDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    marginTop: 6
   },
-  summaryRows: {
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingTop: spacing.sm
+  targets: {
+    gap: spacing.lg
   },
-  summaryRow: {
-    minHeight: 32,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between"
-  },
-  table: {
-    overflow: "hidden",
-    borderRadius: radius.lg,
-    backgroundColor: colors.surface,
-    ...elevation.card
-  },
-  tableHeader: {
-    minHeight: 46,
-    paddingHorizontal: spacing.lg,
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: colors.primary
-  },
-  tableRow: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
+  target: {
     gap: spacing.sm
   },
-  tableCells: {
+  line: {
     flexDirection: "row",
-    alignItems: "center"
+    alignItems: "center",
+    gap: spacing.sm
   },
-  totalColumn: {
-    minWidth: 110,
-    textAlign: "right"
+  table: {
+    paddingVertical: 0
   },
-  leftColumn: {
-    minWidth: 64,
-    textAlign: "right"
+  tableRow: {
+    minHeight: 48,
+    paddingVertical: spacing.sm,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm
   },
-  tableRule: {
-    height: 3,
-    borderRadius: radius.pill,
-    backgroundColor: colors.track
+  divider: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border
   },
-  tableFoot: {
-    padding: spacing.lg,
-    gap: spacing.xs
+  notReported: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 3,
+    borderRadius: radius.badge,
+    backgroundColor: colors.surfaceRaised
+  },
+  week: {
+    gap: spacing.md
   },
   chart: {
     height: CHART_BARS + CHART_LABELS,
@@ -483,16 +410,5 @@ const styles = StyleSheet.create({
     minHeight: 3,
     borderTopLeftRadius: radius.sm,
     borderTopRightRadius: radius.sm
-  },
-  goalLineNote: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm
-  },
-  goalDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.muted
   }
 });

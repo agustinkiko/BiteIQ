@@ -52,3 +52,20 @@ it("reports a Google sign-in that did not finish", async () => {
 
   expect(await screen.findByText("Google sign-in did not finish. Please try again.")).toBeTruthy();
 });
+
+it("greets a returning user and signs in with email and password", async () => {
+  const signIn = jest.fn().mockResolvedValue({ error: { status: 401 } });
+  render(<LoginScreen signIn={signIn} google={googleStub({ isEnabled: jest.fn().mockResolvedValue(false) })} />);
+
+  expect(screen.getByText("Welcome back.")).toBeTruthy();
+  expect(screen.getByText("Your kitchen kept your seat warm.")).toBeTruthy();
+  expect(screen.queryByText(/forgot password/i)).toBeNull();
+  expect(screen.queryByText(/invite code/i)).toBeNull();
+
+  fireEvent.changeText(screen.getByPlaceholderText("you@example.com"), "  cook@example.test ");
+  fireEvent.changeText(screen.getByPlaceholderText("Password"), "secret");
+  fireEvent.press(screen.getByText("Sign in"));
+
+  await waitFor(() => expect(signIn).toHaveBeenCalledWith({ email: "cook@example.test", password: "secret" }));
+  expect(await screen.findByText("Email or password is incorrect.")).toBeTruthy();
+});

@@ -42,12 +42,12 @@ the app has a screen for this job, but in the old layout.
 | F1.6 | Activity | Built | 2 |
 | F1.7 | Your target | Built | 2 |
 | F1.8 | Household | Missing | 5 |
-| C1 | Sign in | Old | 3 |
-| C2 | Diary | Old | 3 |
-| C3 | Nutrition | Old | 3 |
-| C4 | Goals | Old | 3 |
-| C5 | Me | Old | 3 |
-| E1 | First day | Old | 3 |
+| C1 | Sign in | Built (email and password, plus Google) | 3 |
+| C2 | Diary | Built | 3 |
+| C3 | Nutrition | Built | 3 |
+| C4 | Goals | Built | 3 |
+| C5 | Me | Built (account rows only, see below) | 3 |
+| E1 | First day | Built | 3 |
 | E2 | No match | Missing | 4 |
 | E3 | Offline | Old (queue works, no banner) | 4 |
 | E4 | Food search is down | Missing | 4 |
@@ -87,17 +87,33 @@ the app has a screen for this job, but in the old layout.
 - **F1.7 note.** Penpot says the app "learns your real burn each Monday".
   That needs the weekly check-in (phase 6), so until then the note says
   the target is a starting point.
+- **Today (E1, H3).** "Quick add calories" shows only when the quick add
+  preview is on, and there is no "After a few days" tip. Both wait for
+  phase 4. The shared pot card on H3 waits for phase 5. Today always shows
+  today; other days are on Diary.
+- **Diary (C2).** The top-right button opens Nutrition. Penpot shows "copy
+  day" there, which the app does not have yet.
+- **Nutrition (C3).** A nutrient no food reported shows "Not reported" and
+  no total. The 7-day chart from the old screen stays below the board's
+  content.
+- **Goals (C4).** There is no "Adaptive" switch or weekly check-in row:
+  both need phase 6. In their place, "Set my own number" lets people type
+  a target. Goal type and pace can be changed here, and goal weight stays.
+- **Me (C5).** Only Goals, Nutrition and Units are shown. Household, Food
+  sources, Export and Delete need phases 5 and 7. "Manage plan" is left
+  out until the hosted plan exists.
+- **Sign in (C1).** No "Forgot password", "Join with an invite code" or
+  "Change server" yet: they need phase 10.
 
-## Choices still open
+## Product choices
 
-These need a product decision before their phase starts:
+These were open questions. The answers are below.
 
-- **Phase 10, how people join.** Penpot shows email, password and an
-  invite code. The live app signs in with Google, limited to an allowlist.
-- **Phase 8, which AI reads photos.** Penpot offers off, a model on your
-  own server (Ollama), or your own API key.
-- **"Manage plan" on Me.** It needs the paid hosted plan, which does not
-  exist yet. Phase 3 leaves it out.
+- **Phase 10, how people join.** Decided 2026-12-02: offer both email and
+  password and Google sign-in.
+- **Phase 8, which AI reads photos.** Decided 2026-12-02: any provider
+  (Anthropic, OpenAI, or OpenAI-compatible such as OpenRouter).
+- **"Manage plan" on Me.** Decided 2026-12-02: leave it out for now.
 
 ## How the pictures were made
 

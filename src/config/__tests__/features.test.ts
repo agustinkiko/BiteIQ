@@ -120,7 +120,6 @@ describe("deferred feature gates", () => {
       })
     );
 
-    fireEvent.press(screen.getByText("Calories"));
 
     expect(screen.getByText("Last 7 days")).toBeTruthy();
     expect(screen.queryByText(DEVELOPMENT_PREVIEW)).toBeNull();
@@ -140,7 +139,6 @@ describe("deferred feature gates", () => {
       })
     );
 
-    fireEvent.press(screen.getByText("Calories"));
 
     expect(screen.getByText("Last 7 days")).toBeTruthy();
     expect(screen.queryByText(DEVELOPMENT_PREVIEW)).toBeNull();
