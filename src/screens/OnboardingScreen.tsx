@@ -12,6 +12,7 @@ import { AppText } from "@/components/AppText";
 import { BrandMark } from "@/components/BrandMark";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { DateField } from "@/components/DateField";
 import { Reveal } from "@/components/motion";
 import { Screen } from "@/components/Screen";
 import { TextField } from "@/components/TextField";
@@ -45,7 +46,7 @@ import {
 const schema = z
   .object({
     displayName: z.string().trim().min(1, "Enter your name."),
-    dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD."),
+    dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick your date of birth."),
     biologicalSex: z.enum(["female", "male", "unspecified"]),
     measurementSystem: z.enum(["metric", "imperial"]),
     heightCm: z.coerce.number().positive(),
@@ -288,7 +289,13 @@ function OnboardingContent({
           <Card style={styles.card}>
             <AppText variant="h3" weight="800">Personal details</AppText>
             <Field control={control} name="displayName" label="Name" error={formState.errors.displayName?.message} />
-            <Field control={control} name="dateOfBirth" label="Date of birth (YYYY-MM-DD)" error={formState.errors.dateOfBirth?.message} />
+            <Controller
+              control={control}
+              name="dateOfBirth"
+              render={({ field }) => (
+                <DateField label="Date of birth" value={field.value} onChange={field.onChange} error={formState.errors.dateOfBirth?.message} />
+              )}
+            />
             <Controller
               control={control}
               name="biologicalSex"

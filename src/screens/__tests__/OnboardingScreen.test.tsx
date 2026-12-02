@@ -179,6 +179,30 @@ describe("OnboardingScreen server profile boundary", () => {
     await waitFor(() => expect(screen.getByLabelText("Name").props.value).toBe("Saved Name"));
   });
 
+  it("lets the person pick the date of birth from a calendar and saves that day", async () => {
+    repository.get.mockResolvedValue(null);
+    repository.update.mockResolvedValue(profileA);
+    repository.calculateGoal.mockResolvedValue(calculatedGoal);
+    renderOnboarding();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start tracking" }).props.accessibilityState?.disabled).toBe(false));
+
+    expect(screen.queryByLabelText("Date of birth (YYYY-MM-DD)")).toBeNull();
+    fireEvent.changeText(screen.getByLabelText("Name"), "Alex");
+    fireEvent.press(screen.getByRole("button", { name: "Date of birth" }));
+    fireEvent.press(screen.getByRole("button", { name: "Choose year" }));
+    fireEvent.press(screen.getByRole("button", { name: "1985" }));
+    fireEvent.press(screen.getByRole("button", { name: "20 January 1985" }));
+    expect(screen.getByText("20 Jan 1985")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Start tracking" }));
+    await screen.findByText("Your goal");
+    fireEvent.press(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("Activity");
+    fireEvent.press(screen.getByRole("button", { name: "Calculate target" }));
+
+    await waitFor(() => expect(repository.update).toHaveBeenCalledTimes(1));
+    expect(repository.update.mock.calls[0][0]).toMatchObject({ displayName: "Alex", dateOfBirth: "1985-01-20" });
+  });
+
   it("reloads an existing User B profile and goal in user-scoped query caches", async () => {
     const profile = {
       userId: "server-returned-id",
