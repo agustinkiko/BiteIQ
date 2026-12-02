@@ -36,11 +36,11 @@ the app has a screen for this job, but in the old layout.
 | F1.1 | Welcome | Missing | 10 |
 | F1.2 | Create account (invite code) | Missing | 10 |
 | F1.3 | Check your email | Missing | 10 |
-| F1.4 | About you | Old | 2 |
-| F1.5 | Your goal | Old | 2 |
-| F1.5b | Steep pace check | Old (a warning step) | 2 |
-| F1.6 | Activity | Old | 2 |
-| F1.7 | Your target | Old | 2 |
+| F1.4 | About you | Built | 2 |
+| F1.5 | Your goal | Built | 2 |
+| F1.5b | Steep pace check | Built (shown after Activity, see below) | 2 |
+| F1.6 | Activity | Built | 2 |
+| F1.7 | Your target | Built | 2 |
 | F1.8 | Household | Missing | 5 |
 | C1 | Sign in | Old | 3 |
 | C2 | Diary | Old | 3 |
@@ -73,6 +73,20 @@ the app has a screen for this job, but in the old layout.
 | M3 | Connect an assistant | Preview only | 9 |
 | M4 | Approve access | Missing | 9 |
 | M5 | Assistant activity | Missing | 9 |
+
+## Where the app differs from Penpot, and why
+
+- **Onboarding has 4 steps, not 5.** Step 5 is Household (F1.8), which
+  needs the household server work in phase 5.
+- **The steep pace check opens after Activity**, not on the goal step. The
+  target depends on activity, so the check can only be honest once it is
+  known.
+- **Activity levels.** "On my feet some" is "lightly active" (× 1.375).
+  The F1.7 board shows × 1.55 for it, which is the "moderately active"
+  number used for "On my feet all day".
+- **F1.7 note.** Penpot says the app "learns your real burn each Monday".
+  That needs the weekly check-in (phase 6), so until then the note says
+  the target is a starting point.
 
 ## Choices still open
 
