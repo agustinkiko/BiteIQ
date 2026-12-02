@@ -11,9 +11,11 @@ type Props = TextInputProps & {
   error?: string;
   /** Style for the label + input wrapper, e.g. `flex: 1` inside a row. */
   containerStyle?: StyleProp<ViewStyle>;
+  /** A unit shown inside the field's right edge, e.g. "kg". */
+  suffix?: string;
 };
 
-export function TextField({ label, error, style, containerStyle, onFocus, onBlur, ...rest }: Props) {
+export function TextField({ label, error, style, containerStyle, suffix, onFocus, onBlur, ...rest }: Props) {
   const [focused, setFocused] = useState(false);
 
   return (
@@ -21,21 +23,28 @@ export function TextField({ label, error, style, containerStyle, onFocus, onBlur
       {label ? (
         <Overline>{label}</Overline>
       ) : null}
-      <TextInput
-        accessibilityLabel={label}
-        placeholderTextColor={colors.subtle}
-        style={[styles.input, noBrowserOutline, focused ? styles.focused : null, error ? styles.invalid : null, style]}
-        selectionColor={colors.primary}
-        onFocus={(event) => {
-          setFocused(true);
-          onFocus?.(event);
-        }}
-        onBlur={(event) => {
-          setFocused(false);
-          onBlur?.(event);
-        }}
-        {...rest}
-      />
+      <View>
+        <TextInput
+          accessibilityLabel={label}
+          placeholderTextColor={colors.subtle}
+          style={[styles.input, noBrowserOutline, suffix ? styles.withSuffix : null, focused ? styles.focused : null, error ? styles.invalid : null, style]}
+          selectionColor={colors.primary}
+          onFocus={(event) => {
+            setFocused(true);
+            onFocus?.(event);
+          }}
+          onBlur={(event) => {
+            setFocused(false);
+            onBlur?.(event);
+          }}
+          {...rest}
+        />
+        {suffix ? (
+          <View pointerEvents="none" style={styles.suffix}>
+            <AppText color={colors.muted}>{suffix}</AppText>
+          </View>
+        ) : null}
+      </View>
       {error ? (
         <AppText variant="tiny" color={colors.danger}>
           {error}
@@ -68,6 +77,16 @@ const styles = StyleSheet.create({
     color: colors.ink,
     fontFamily: fonts["500"],
     fontSize: 16
+  },
+  withSuffix: {
+    paddingRight: 52
+  },
+  suffix: {
+    position: "absolute",
+    right: spacing.lg + 2,
+    top: 0,
+    bottom: 0,
+    justifyContent: "center"
   },
   focused: {
     borderColor: colors.primary

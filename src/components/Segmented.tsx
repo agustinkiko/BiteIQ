@@ -45,12 +45,13 @@ function useSlidingIndicator(count: number, selectedIndex: number, inset: number
 }
 
 function SegmentedBar<T extends string>({ options, value, onChange }: Props<T>) {
-  const selectedIndex = Math.max(0, options.findIndex((option) => option.value === value));
-  const { slotWidth, indicatorStyle, onLayout } = useSlidingIndicator(options.length, selectedIndex, TRACK_PADDING);
+  // -1 when nothing is picked yet: no thumb, rather than a false first choice.
+  const selectedIndex = options.findIndex((option) => option.value === value);
+  const { slotWidth, indicatorStyle, onLayout } = useSlidingIndicator(options.length, Math.max(0, selectedIndex), TRACK_PADDING);
 
   return (
     <View style={styles.bar} onLayout={(event) => onLayout(event.nativeEvent.layout.width)}>
-      {slotWidth ? (
+      {slotWidth && selectedIndex >= 0 ? (
         <Animated.View pointerEvents="none" style={[styles.thumb, { width: slotWidth }, indicatorStyle]}>
           <GradientFill gradient={gradients.action} fill />
         </Animated.View>
