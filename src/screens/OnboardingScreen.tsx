@@ -88,7 +88,7 @@ export function OnboardingScreen() {
   if (parentQueryClient) return <AuthenticatedOnboardingContent />;
   return (
     <QueryClientProvider client={fallbackQueryClient}>
-      <OnboardingContent serverEnabled={false} userId={undefined} liveUserId={fallbackLiveUserId} />
+      <OnboardingContent serverEnabled={false} userId={undefined} accountName={undefined} liveUserId={fallbackLiveUserId} />
     </QueryClientProvider>
   );
 }
@@ -98,16 +98,26 @@ function AuthenticatedOnboardingContent() {
   const userId = session.data?.user.id;
   const liveUserId = useRef(userId);
   liveUserId.current = userId;
-  return <OnboardingContent key={userId ?? "signed-out"} serverEnabled userId={userId} liveUserId={liveUserId} />;
+  return (
+    <OnboardingContent
+      key={userId ?? "signed-out"}
+      serverEnabled
+      userId={userId}
+      accountName={session.data?.user.name}
+      liveUserId={liveUserId}
+    />
+  );
 }
 
 function OnboardingContent({
   serverEnabled,
   userId,
+  accountName,
   liveUserId
 }: {
   serverEnabled: boolean;
   userId: string | undefined;
+  accountName: string | undefined;
   liveUserId: MutableRefObject<string | undefined>;
 }) {
   const queryClient = useQueryClient();
@@ -137,7 +147,8 @@ function OnboardingContent({
   const { control, getValues, handleSubmit, formState, reset, trigger, watch } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
-      displayName: "",
+      // Google already told us the name; a saved profile replaces it below.
+      displayName: accountName?.trim() ?? "",
       dateOfBirth: "1990-01-01",
       biologicalSex: "unspecified",
       measurementSystem: "metric",
