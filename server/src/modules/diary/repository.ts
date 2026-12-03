@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { Decimal } from "decimal.js";
 import {
   and,
@@ -27,14 +29,18 @@ import {
 import type { NutrientValues } from "../foods/contracts.js";
 import { calculateServingNutrition } from "../foods/nutrition.js";
 import type {
+  CopyDiaryInput,
   CreateDiaryEntryInput,
+  CreateQuickAddInput,
   DiaryDayDto,
   DiaryEntryDto,
   DiaryGoalSnapshot,
   DiaryServingSnapshot,
   DiarySourceSnapshot,
   MealType,
+  PreviousMealDto,
   UpdateDiaryEntryInput,
+  UpdateQuickAddInput,
 } from "./contracts.js";
 import { localDateSchema, normalizeQuantity } from "./contracts.js";
 
@@ -46,6 +52,36 @@ type DiaryTransaction = NodePgTransaction<
 >;
 type StoredEntry = typeof foodEntries.$inferSelect;
 
+/** The columns that say what was eaten. The two entry kinds fill them differently. */
+type EntryValues = Pick<
+  typeof foodEntries.$inferInsert,
+  | "entryKind"
+  | "foodId"
+  | "foodNameSnapshot"
+  | "brandSnapshot"
+  | "sourceSnapshot"
+  | "servingSnapshot"
+  | "quantity"
+  | "consumedGrams"
+  | "consumedMilliliters"
+  | "calorieSnapshot"
+  | "nutrientSnapshot"
+>;
+type BuildEntryValues = (transaction: DiaryTransaction) => Promise<EntryValues>;
+type EntryPlacement = { mealType: MealType; consumedAt: string };
+
+const QUICK_ADD_NAME = "Quick add";
+const NO_SOURCE: DiarySourceSnapshot = {
+  provider: null,
+  externalId: null,
+  datasetType: null,
+  providerUpdatedAt: null,
+  importedAt: null,
+  verificationState: null,
+  attribution: null,
+  licenseCategory: null,
+};
+
 export class DiaryRepositoryError extends Error {
   public constructor(
     public readonly code:
@@ -53,7 +89,8 @@ export class DiaryRepositoryError extends Error {
       | "FOOD_NOT_FOUND"
       | "SERVING_NOT_FOUND"
       | "INVALID_QUANTITY"
-      | "INVALID_NUTRITION",
+      | "INVALID_NUTRITION"
+      | "INVALID_COPY",
     message: string,
   ) {
     super(message);
@@ -76,45 +113,17 @@ export function createDiaryRepository(db: BiteIqDatabase) {
       userId: string,
       input: CreateDiaryEntryInput,
     ): Promise<DiaryDayDto> {
-      const ownerId = authenticatedUserIdSchema.parse(userId);
       const quantity = normalizeInputQuantity(input.quantity);
-      return db.transaction(async (transaction) => {
-        await advisoryLock(transaction, `diary-client:${ownerId}:${input.clientId}`);
-        const existing = await findByClientId(transaction, ownerId, input.clientId);
-        if (existing) {
-          return loadDiary(transaction, ownerId, existing.localDate);
-        }
+      return insertEntry(db, userId, input, (transaction) =>
+        foodEntryValues(transaction, input.foodId, input.servingId, quantity),
+      );
+    },
 
-        const timezone = await loadTimezone(transaction, ownerId);
-        const localDate = localDateForInstant(input.consumedAt, timezone);
-        await advisoryLock(transaction, diaryLockKey(ownerId, localDate));
-        const day = await ensureDiaryDay(transaction, ownerId, localDate);
-        const snapshot = await buildSnapshot(
-          transaction,
-          input.foodId,
-          input.servingId,
-          quantity,
-        );
-        const now = new Date();
-        await transaction.insert(foodEntries).values({
-          clientId: input.clientId,
-          diaryDayId: day.id,
-          userId: ownerId,
-          mealType: input.mealType,
-          foodId: input.foodId,
-          ...snapshot,
-          quantity,
-          consumedAt: new Date(input.consumedAt),
-          updatedAt: now,
-        });
-        await persistSummary(
-          transaction,
-          ownerId,
-          localDate,
-          day.goalSnapshot as DiaryGoalSnapshot,
-        );
-        return loadDiary(transaction, ownerId, localDate);
-      });
+    async createQuickAdd(
+      userId: string,
+      input: CreateQuickAddInput,
+    ): Promise<DiaryDayDto> {
+      return insertEntry(db, userId, input, async () => quickAddValues(input));
     },
 
     async updateEntry(
@@ -122,60 +131,179 @@ export function createDiaryRepository(db: BiteIqDatabase) {
       entryId: string,
       input: UpdateDiaryEntryInput,
     ): Promise<DiaryDayDto | null> {
-      const ownerId = authenticatedUserIdSchema.parse(userId);
-      const id = z.string().uuid().parse(entryId);
       const quantity = normalizeInputQuantity(input.quantity);
-      return db.transaction(async (transaction) => {
-        await advisoryLock(transaction, `diary-entry:${id}`);
-        const existing = await findOwnedEntry(transaction, ownerId, id);
-        if (!existing) return null;
+      return replaceEntry(db, userId, entryId, input, (transaction) =>
+        foodEntryValues(transaction, input.foodId, input.servingId, quantity),
+      );
+    },
 
+    async updateQuickAdd(
+      userId: string,
+      entryId: string,
+      input: UpdateQuickAddInput,
+    ): Promise<DiaryDayDto | null> {
+      return replaceEntry(db, userId, entryId, input, async () =>
+        quickAddValues(input),
+      );
+    },
+
+    /**
+     * Copies a day, or one meal of it, onto the day that holds `consumedAt`.
+     * A repeat with the same `clientId` adds nothing.
+     */
+    async copyEntries(
+      userId: string,
+      targetDate: string,
+      input: CopyDiaryInput,
+    ): Promise<{ diary: DiaryDayDto; copied: number }> {
+      const ownerId = authenticatedUserIdSchema.parse(userId);
+      const toDate = localDateSchema.parse(targetDate);
+      return db.transaction(async (transaction) => {
         const timezone = await loadTimezone(transaction, ownerId);
-        const nextLocalDate = localDateForInstant(input.consumedAt, timezone);
-        const dates = [...new Set([existing.localDate, nextLocalDate])].sort();
-        for (const date of dates) {
+        if (localDateForInstant(input.consumedAt, timezone) !== toDate) {
+          throw new DiaryRepositoryError(
+            "INVALID_COPY",
+            "The time does not fall on that diary date.",
+          );
+        }
+        if (input.fromDate === toDate) {
+          throw new DiaryRepositoryError(
+            "INVALID_COPY",
+            "Pick a different day to copy from.",
+          );
+        }
+        for (const date of [input.fromDate, toDate].sort()) {
           await advisoryLock(transaction, diaryLockKey(ownerId, date));
         }
 
-        const sourceDay = await lockDiaryDay(transaction, ownerId, existing.localDate);
-        const targetDay =
-          nextLocalDate === existing.localDate
-            ? sourceDay
-            : await ensureDiaryDay(transaction, ownerId, nextLocalDate);
-        const snapshot = await buildSnapshot(
-          transaction,
-          input.foodId,
-          input.servingId,
-          quantity,
-        );
-        await transaction
-          .update(foodEntries)
-          .set({
-            diaryDayId: targetDay.id,
-            mealType: input.mealType,
-            foodId: input.foodId,
-            ...snapshot,
-            quantity,
-            consumedAt: new Date(input.consumedAt),
-            updatedAt: new Date(),
-          })
-          .where(and(eq(foodEntries.id, id), eq(foodEntries.userId, ownerId)));
+        const sources = await transaction
+          .select({ entry: foodEntries })
+          .from(foodEntries)
+          .innerJoin(diaryDays, eq(diaryDays.id, foodEntries.diaryDayId))
+          .where(
+            and(
+              eq(foodEntries.userId, ownerId),
+              eq(diaryDays.localDate, input.fromDate),
+              input.mealType
+                ? eq(foodEntries.mealType, input.mealType)
+                : undefined,
+            ),
+          )
+          .orderBy(
+            asc(foodEntries.consumedAt),
+            asc(foodEntries.createdAt),
+            asc(foodEntries.id),
+          );
+        if (sources.length === 0) {
+          return {
+            diary: await loadDiary(transaction, ownerId, toDate),
+            copied: 0,
+          };
+        }
 
+        const day = await ensureDiaryDay(transaction, ownerId, toDate);
+        const now = Date.now();
+        const inserted = await transaction
+          .insert(foodEntries)
+          .values(
+            sources.map(({ entry }, index) => {
+              // One millisecond apart, so the copies keep the source order.
+              const stamp = new Date(now + index);
+              return {
+                clientId: copyClientId(input.clientId, entry.id),
+                diaryDayId: day.id,
+                userId: ownerId,
+                mealType: entry.mealType,
+                entryKind: entry.entryKind,
+                foodId: entry.foodId,
+                foodNameSnapshot: entry.foodNameSnapshot,
+                brandSnapshot: entry.brandSnapshot,
+                sourceSnapshot: entry.sourceSnapshot,
+                servingSnapshot: entry.servingSnapshot,
+                quantity: entry.quantity,
+                consumedGrams: entry.consumedGrams,
+                consumedMilliliters: entry.consumedMilliliters,
+                calorieSnapshot: entry.calorieSnapshot,
+                nutrientSnapshot: entry.nutrientSnapshot,
+                consumedAt: new Date(input.consumedAt),
+                createdAt: stamp,
+                updatedAt: stamp,
+              };
+            }),
+          )
+          .onConflictDoNothing({
+            target: [foodEntries.userId, foodEntries.clientId],
+          })
+          .returning({ id: foodEntries.id });
         await persistSummary(
           transaction,
           ownerId,
-          existing.localDate,
-          sourceDay.goalSnapshot as DiaryGoalSnapshot,
+          toDate,
+          day.goalSnapshot as DiaryGoalSnapshot,
         );
-        if (nextLocalDate !== existing.localDate) {
-          await persistSummary(
-            transaction,
-            ownerId,
-            nextLocalDate,
-            targetDay.goalSnapshot as DiaryGoalSnapshot,
-          );
-        }
-        return loadDiary(transaction, ownerId, nextLocalDate);
+        return {
+          diary: await loadDiary(transaction, ownerId, toDate),
+          copied: inserted.length,
+        };
+      });
+    },
+
+    /** For each meal, the latest earlier day that has entries in that meal. */
+    async previousMeals(
+      userId: string,
+      localDate: string,
+    ): Promise<PreviousMealDto[]> {
+      const ownerId = authenticatedUserIdSchema.parse(userId);
+      const before = localDateSchema.parse(localDate);
+      const result = await db.execute<{
+        meal_type: MealType;
+        local_date: string;
+        name: string;
+        calories: string;
+      }>(sql`
+        with latest as (
+          select ${foodEntries.mealType} as meal_type,
+                 max(${diaryDays.localDate}) as local_date
+          from ${foodEntries}
+          join ${diaryDays} on ${diaryDays.id} = ${foodEntries.diaryDayId}
+          where ${foodEntries.userId} = ${ownerId}
+            and ${diaryDays.localDate} < ${before}::date
+          group by ${foodEntries.mealType}
+        )
+        select ${foodEntries.mealType} as meal_type,
+               ${diaryDays.localDate}::text as local_date,
+               ${foodEntries.foodNameSnapshot} as name,
+               ${foodEntries.calorieSnapshot}::text as calories
+        from latest
+        join ${diaryDays}
+          on ${diaryDays.userId} = ${ownerId}
+         and ${diaryDays.localDate} = latest.local_date
+        join ${foodEntries}
+          on ${foodEntries.diaryDayId} = ${diaryDays.id}
+         and ${foodEntries.mealType} = latest.meal_type
+        order by ${foodEntries.consumedAt}, ${foodEntries.createdAt}, ${foodEntries.id}
+      `);
+
+      const meals = new Map<MealType, PreviousMealDto & { total: Decimal }>();
+      for (const row of result.rows) {
+        const meal = meals.get(row.meal_type) ?? {
+          mealType: row.meal_type,
+          localDate: row.local_date,
+          entryCount: 0,
+          calorieTotal: "0.000000",
+          names: [],
+          total: new Decimal(0),
+        };
+        meal.entryCount += 1;
+        meal.total = meal.total.plus(row.calories);
+        meal.names.push(row.name);
+        meals.set(row.meal_type, meal);
+      }
+      return MEAL_ORDER.flatMap((mealType) => {
+        const meal = meals.get(mealType);
+        if (!meal) return [];
+        const { total, ...dto } = meal;
+        return [{ ...dto, calorieTotal: total.toFixed(6) }];
       });
     },
 
@@ -205,6 +333,158 @@ export function createDiaryRepository(db: BiteIqDatabase) {
       });
     },
   };
+}
+
+const MEAL_ORDER: MealType[] = ["breakfast", "lunch", "dinner", "snack"];
+
+async function insertEntry(
+  db: BiteIqDatabase,
+  userId: string,
+  input: EntryPlacement & { clientId: string },
+  buildValues: BuildEntryValues,
+): Promise<DiaryDayDto> {
+  const ownerId = authenticatedUserIdSchema.parse(userId);
+  return db.transaction(async (transaction) => {
+    await advisoryLock(transaction, `diary-client:${ownerId}:${input.clientId}`);
+    const existing = await findByClientId(transaction, ownerId, input.clientId);
+    if (existing) {
+      return loadDiary(transaction, ownerId, existing.localDate);
+    }
+
+    const timezone = await loadTimezone(transaction, ownerId);
+    const localDate = localDateForInstant(input.consumedAt, timezone);
+    await advisoryLock(transaction, diaryLockKey(ownerId, localDate));
+    const day = await ensureDiaryDay(transaction, ownerId, localDate);
+    const values = await buildValues(transaction);
+    await transaction.insert(foodEntries).values({
+      clientId: input.clientId,
+      diaryDayId: day.id,
+      userId: ownerId,
+      mealType: input.mealType,
+      ...values,
+      consumedAt: new Date(input.consumedAt),
+      updatedAt: new Date(),
+    });
+    await persistSummary(
+      transaction,
+      ownerId,
+      localDate,
+      day.goalSnapshot as DiaryGoalSnapshot,
+    );
+    return loadDiary(transaction, ownerId, localDate);
+  });
+}
+
+async function replaceEntry(
+  db: BiteIqDatabase,
+  userId: string,
+  entryId: string,
+  input: EntryPlacement,
+  buildValues: BuildEntryValues,
+): Promise<DiaryDayDto | null> {
+  const ownerId = authenticatedUserIdSchema.parse(userId);
+  const id = z.string().uuid().parse(entryId);
+  return db.transaction(async (transaction) => {
+    await advisoryLock(transaction, `diary-entry:${id}`);
+    const existing = await findOwnedEntry(transaction, ownerId, id);
+    if (!existing) return null;
+
+    const timezone = await loadTimezone(transaction, ownerId);
+    const nextLocalDate = localDateForInstant(input.consumedAt, timezone);
+    const dates = [...new Set([existing.localDate, nextLocalDate])].sort();
+    for (const date of dates) {
+      await advisoryLock(transaction, diaryLockKey(ownerId, date));
+    }
+
+    const sourceDay = await lockDiaryDay(transaction, ownerId, existing.localDate);
+    const targetDay =
+      nextLocalDate === existing.localDate
+        ? sourceDay
+        : await ensureDiaryDay(transaction, ownerId, nextLocalDate);
+    const values = await buildValues(transaction);
+    await transaction
+      .update(foodEntries)
+      .set({
+        diaryDayId: targetDay.id,
+        mealType: input.mealType,
+        ...values,
+        consumedAt: new Date(input.consumedAt),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(foodEntries.id, id), eq(foodEntries.userId, ownerId)));
+
+    await persistSummary(
+      transaction,
+      ownerId,
+      existing.localDate,
+      sourceDay.goalSnapshot as DiaryGoalSnapshot,
+    );
+    if (nextLocalDate !== existing.localDate) {
+      await persistSummary(
+        transaction,
+        ownerId,
+        nextLocalDate,
+        targetDay.goalSnapshot as DiaryGoalSnapshot,
+      );
+    }
+    return loadDiary(transaction, ownerId, nextLocalDate);
+  });
+}
+
+async function foodEntryValues(
+  transaction: DiaryTransaction,
+  foodId: string,
+  servingId: string,
+  quantity: string,
+): Promise<EntryValues> {
+  return {
+    entryKind: "food",
+    foodId,
+    quantity,
+    ...(await buildSnapshot(transaction, foodId, servingId, quantity)),
+  };
+}
+
+function quickAddValues(
+  input: Omit<UpdateQuickAddInput, keyof EntryPlacement>,
+): EntryValues {
+  const nutrients: NutrientValues = {};
+  const macros = {
+    protein: input.proteinGrams,
+    carbohydrate: input.carbohydrateGrams,
+    fat: input.fatGrams,
+  };
+  for (const [name, grams] of Object.entries(macros)) {
+    // A macro the person left blank stays unreported, not zero.
+    if (grams !== undefined) {
+      nutrients[name] = { amount: new Decimal(grams).toFixed(6), unit: "g" };
+    }
+  }
+  return {
+    entryKind: "quick_add",
+    foodId: null,
+    foodNameSnapshot: input.name ?? QUICK_ADD_NAME,
+    brandSnapshot: null,
+    sourceSnapshot: NO_SOURCE,
+    servingSnapshot: null,
+    quantity: "1.0000",
+    consumedGrams: null,
+    consumedMilliliters: null,
+    calorieSnapshot: new Decimal(input.calories).toFixed(6),
+    nutrientSnapshot: nutrients,
+  };
+}
+
+/** The same copy request and source entry always give the same entry id. */
+function copyClientId(copyId: string, sourceEntryId: string): string {
+  const bytes = createHash("sha256")
+    .update(`${copyId}:${sourceEntryId}`)
+    .digest()
+    .subarray(0, 16);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x50;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 async function advisoryLock(
@@ -548,24 +828,39 @@ async function loadDiary(
 }
 
 function entryDto(entry: StoredEntry): DiaryEntryDto {
-  return {
+  const common = {
     id: entry.id,
     clientId: entry.clientId,
     userId: entry.userId,
     mealType: entry.mealType as MealType,
-    foodId: entry.foodId,
     foodNameSnapshot: entry.foodNameSnapshot,
     brandSnapshot: entry.brandSnapshot,
     sourceSnapshot: entry.sourceSnapshot as DiarySourceSnapshot,
-    servingSnapshot: entry.servingSnapshot as DiaryServingSnapshot,
     quantity: entry.quantity,
-    consumedGrams: entry.consumedGrams,
-    consumedMilliliters: entry.consumedMilliliters,
     calorieSnapshot: entry.calorieSnapshot,
     nutrientSnapshot: entry.nutrientSnapshot as NutrientValues,
     consumedAt: entry.consumedAt.toISOString(),
     createdAt: entry.createdAt.toISOString(),
     updatedAt: entry.updatedAt.toISOString(),
+  };
+  // The table's shape check allows these two kinds only.
+  if (entry.entryKind === "quick_add") {
+    return {
+      ...common,
+      kind: "quick_add",
+      foodId: null,
+      servingSnapshot: null,
+      consumedGrams: null,
+      consumedMilliliters: null,
+    };
+  }
+  return {
+    ...common,
+    kind: "food",
+    foodId: entry.foodId,
+    servingSnapshot: entry.servingSnapshot as DiaryServingSnapshot,
+    consumedGrams: entry.consumedGrams,
+    consumedMilliliters: entry.consumedMilliliters,
   };
 }
 

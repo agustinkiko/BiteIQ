@@ -27,6 +27,7 @@ import type {
   NutrientValues,
   NutritionBasisUnit,
 } from "./contracts.js";
+import { portionFromLoggedAmount, type FoodPortion } from "./portions.js";
 
 export interface CanonicalFoodSource {
   provider: string;
@@ -71,7 +72,28 @@ export interface FoodRepository {
   ): Promise<CanonicalFood[]>;
   upsertProviderFood(providerFood: ProviderFood): Promise<CanonicalFood>;
   getFoodById(id: string): Promise<CanonicalFood | null>;
+  findFoodBySource(
+    provider: string,
+    externalId: string,
+  ): Promise<CanonicalFood | null>;
+  /**
+   * `usual`: foods this person logged at least twice in that meal, most often
+   * first. `recent`: the other foods they logged lately, in any meal. Each
+   * comes with the amount they logged last time.
+   */
+  usualPortions(
+    userId: string,
+    mealType: string,
+    limit: number,
+  ): Promise<{ usual: UsedFoodPortion[]; recent: UsedFoodPortion[] }>;
 }
+
+export interface UsedFoodPortion extends FoodPortion {
+  useCount: number;
+  lastUsedAt: string;
+}
+
+const USUAL_MINIMUM_USES = 2;
 
 type StoredSourceReference = {
   attribution?: unknown;
@@ -277,7 +299,133 @@ export function createFoodRepository(db: BiteIqDatabase): FoodRepository {
       const stored = await loadFoods(db, [id]);
       return stored[0] ?? null;
     },
+
+    async findFoodBySource(provider, externalId) {
+      const [source] = await db
+        .select({ foodId: foodExternalSources.foodId })
+        .from(foodExternalSources)
+        .where(
+          and(
+            eq(foodExternalSources.provider, provider),
+            eq(foodExternalSources.externalId, externalId),
+          ),
+        )
+        .limit(1);
+      if (!source) return null;
+      const stored = await loadFoods(db, [source.foodId]);
+      return stored[0] ?? null;
+    },
+
+    async usualPortions(userId, mealType, limit) {
+      const usualRows = await lastLoggedAmounts(db, userId, {
+        mealType,
+        minimumUses: USUAL_MINIMUM_USES,
+        order: "most_used",
+        limit,
+      });
+      const usualIds = new Set(usualRows.map((row) => row.food_id));
+      // Ask for enough rows to still fill the list once usual foods drop out.
+      const recentRows = (
+        await lastLoggedAmounts(db, userId, {
+          minimumUses: 1,
+          order: "latest",
+          limit: limit + usualIds.size,
+        })
+      )
+        .filter((row) => !usualIds.has(row.food_id))
+        .slice(0, limit);
+
+      const loaded = await loadFoods(db, [
+        ...usualIds,
+        ...recentRows.map((row) => row.food_id),
+      ]);
+      const foodById = new Map(loaded.map((food) => [food.id, food]));
+      const toPortions = (rows: LastLoggedRow[]): UsedFoodPortion[] =>
+        rows.flatMap((row) => {
+          const food = foodById.get(row.food_id);
+          const portion =
+            food &&
+            portionFromLoggedAmount(food, {
+              servingId: row.serving_id,
+              servingName: row.serving_name,
+              quantity: row.quantity,
+              consumedGrams: row.consumed_grams,
+              consumedMilliliters: row.consumed_milliliters,
+            });
+          if (!portion) return [];
+          return [
+            {
+              ...portion,
+              useCount: row.use_count,
+              lastUsedAt: new Date(row.consumed_at).toISOString(),
+            },
+          ];
+        });
+      return { usual: toPortions(usualRows), recent: toPortions(recentRows) };
+    },
   };
+}
+
+type LastLoggedRow = {
+  food_id: string;
+  serving_id: string | null;
+  serving_name: string | null;
+  quantity: string;
+  consumed_grams: string | null;
+  consumed_milliliters: string | null;
+  consumed_at: Date | string;
+  use_count: number;
+};
+
+/** One row per food: how often it was logged, and the amount logged last. */
+async function lastLoggedAmounts(
+  db: BiteIqDatabase,
+  userId: string,
+  options: {
+    mealType?: string;
+    minimumUses: number;
+    order: "most_used" | "latest";
+    limit: number;
+  },
+): Promise<LastLoggedRow[]> {
+  const mealFilter = options.mealType
+    ? sql`and ${foodEntries.mealType} = ${options.mealType}`
+    : sql``;
+  const order =
+    options.order === "most_used"
+      ? sql`use_count desc, consumed_at desc, food_id asc`
+      : sql`consumed_at desc, food_id asc`;
+  const result = await db.execute<LastLoggedRow>(sql`
+    with ranked as (
+      select
+        ${foodEntries.foodId} as food_id,
+        ${foodEntries.servingSnapshot}->>'id' as serving_id,
+        ${foodEntries.servingSnapshot}->>'name' as serving_name,
+        ${foodEntries.quantity}::text as quantity,
+        ${foodEntries.consumedGrams}::text as consumed_grams,
+        ${foodEntries.consumedMilliliters}::text as consumed_milliliters,
+        ${foodEntries.consumedAt} as consumed_at,
+        count(*) over (partition by ${foodEntries.foodId})::int as use_count,
+        row_number() over (
+          partition by ${foodEntries.foodId}
+          order by ${foodEntries.consumedAt} desc, ${foodEntries.createdAt} desc, ${foodEntries.id} desc
+        ) as position
+      from ${foodEntries}
+      join ${foods}
+        on ${foods.id} = ${foodEntries.foodId}
+       and ${foods.disabledAt} is null
+      where ${foodEntries.userId} = ${userId}
+        and ${foodEntries.entryKind} = 'food'
+        ${mealFilter}
+    )
+    select food_id, serving_id, serving_name, quantity, consumed_grams,
+           consumed_milliliters, consumed_at, use_count
+    from ranked
+    where position = 1 and use_count >= ${options.minimumUses}
+    order by ${order}
+    limit ${options.limit}
+  `);
+  return result.rows;
 }
 
 async function recentFoodIds(

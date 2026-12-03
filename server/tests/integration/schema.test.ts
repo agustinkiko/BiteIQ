@@ -119,6 +119,38 @@ describe("normalized nutrition database constraints", () => {
     ).rejects.toMatchObject({ code: "23503" });
   });
 
+  it.each([
+    ["a quick add with a weight", "'quick_add', NULL, 150"],
+    ["a quick add with a serving", "'quick_add', '{}'::jsonb, NULL"],
+    ["a food entry with no serving", "'food', NULL, 150"],
+    ["a food entry with no weight", "'food', '{}'::jsonb, NULL"],
+    ["an unknown entry kind", "'recipe', '{}'::jsonb, 150"],
+  ])("rejects %s", async (_label, kindServingGrams) => {
+    const ownerId = await insertUser(pool, "entry-kind@example.test");
+    const diaryDayId = randomUUID();
+    await pool.query(
+      `INSERT INTO diary_days (id, user_id, local_date, goal_snapshot)
+       VALUES ($1, $2, DATE '2026-09-08', '{}'::jsonb)`,
+      [diaryDayId, ownerId],
+    );
+    const insert = (values: string) =>
+      pool.query(
+        `INSERT INTO food_entries
+           (client_id, diary_day_id, user_id, meal_type, food_name_snapshot,
+            source_snapshot, quantity, calorie_snapshot, nutrient_snapshot,
+            consumed_at, entry_kind, serving_snapshot, consumed_grams)
+         VALUES ($1, $2, $3, 'lunch', 'Entry', '{}'::jsonb, 1, 100,
+                 '{}'::jsonb, NOW(), ${values})`,
+        [randomUUID(), diaryDayId, ownerId],
+      );
+
+    await expect(insert(kindServingGrams)).rejects.toMatchObject({ code: "23514" });
+    // The same row with a legal shape is accepted, so the check is what failed.
+    await expect(insert("'quick_add', NULL, NULL")).resolves.toMatchObject({
+      rowCount: 1,
+    });
+  });
+
   it("provides the normalized food-name trigram search index", async () => {
     const result = await pool.query<{ indexdef: string }>(
       `SELECT indexdef

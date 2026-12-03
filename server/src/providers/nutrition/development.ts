@@ -41,9 +41,65 @@ const chickenFixture: ProviderFood = {
   ],
 };
 
-function cloneFixture(): ProviderFood {
-  return structuredClone(chickenFixture);
+function fatFixture(params: {
+  externalId: string;
+  name: string;
+  calories: string;
+  fat: string;
+  protein: string;
+  carbohydrate: string;
+  servings: { name: string; grams: string }[];
+}): ProviderFood {
+  return {
+    ...chickenFixture,
+    externalId: params.externalId,
+    name: params.name,
+    description: "Deterministic cooking fat fixture for local development",
+    preparationState: null,
+    calories: params.calories,
+    nutrients: {
+      protein: { amount: params.protein, unit: "g" },
+      carbohydrate: { amount: params.carbohydrate, unit: "g" },
+      fat: { amount: params.fat, unit: "g" },
+    },
+    servings: params.servings.map((serving, index) => ({
+      id: `development-${params.externalId}-${index}`,
+      name: serving.name,
+      quantity: "1.0000",
+      unit: "serving",
+      gramWeight: serving.grams,
+      milliliterVolume: null,
+      isDefault: index === 0,
+      source: "development",
+      sourceServingId: `${params.externalId}-${index}`,
+    })),
+  };
 }
+
+const fixtures: ProviderFood[] = [
+  chickenFixture,
+  fatFixture({
+    externalId: "olive-oil-test-food",
+    name: "Olive Oil Test Food",
+    calories: "884.000000",
+    fat: "100.000000",
+    protein: "0.000000",
+    carbohydrate: "0.000000",
+    servings: [
+      { name: "1 tbsp", grams: "13.5000" },
+      { name: "1 tsp", grams: "4.5000" },
+    ],
+  }),
+  fatFixture({
+    externalId: "butter-test-food",
+    name: "Butter Test Food",
+    calories: "717.000000",
+    fat: "81.110000",
+    protein: "0.850000",
+    carbohydrate: "0.060000",
+    servings: [{ name: "1 tbsp", grams: "14.2000" }],
+  }),
+];
 
 export function createDevelopmentNutritionProvider(
   config: DevelopmentNutritionProviderConfig,
@@ -59,13 +115,15 @@ export function createDevelopmentNutritionProvider(
       if (!query || !Number.isInteger(input.limit) || input.limit < 1 || input.limit > 50) {
         throw new Error("INVALID_FOOD_SEARCH_INPUT");
       }
-      if (!chickenFixture.name.toLocaleLowerCase().includes(query)) {
-        return [];
-      }
-      return [cloneFixture()].slice(0, input.limit);
+      return structuredClone(
+        fixtures
+          .filter((fixture) => fixture.name.toLocaleLowerCase().includes(query))
+          .slice(0, input.limit),
+      );
     },
     async getFood(externalId) {
-      return externalId === chickenFixture.externalId ? cloneFixture() : null;
+      const fixture = fixtures.find((item) => item.externalId === externalId);
+      return fixture ? structuredClone(fixture) : null;
     },
     async lookupBarcode() {
       return null;

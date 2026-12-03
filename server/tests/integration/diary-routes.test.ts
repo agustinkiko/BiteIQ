@@ -237,6 +237,313 @@ describe("diary route plugin", () => {
     },
   );
 
+  describe("quick add", () => {
+    it("saves a calorie estimate with no food, serving or weight", async () => {
+      const response = await requestAs(
+        userAId,
+        "POST",
+        "/api/diary/2026-09-09/quick-add",
+        quickAddInput({ proteinGrams: 20 }),
+      );
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json().diary.entries).toEqual([
+        expect.objectContaining({
+          kind: "quick_add",
+          userId: userAId,
+          mealType: "dinner",
+          foodId: null,
+          servingSnapshot: null,
+          consumedGrams: null,
+          consumedMilliliters: null,
+          foodNameSnapshot: "Quick add",
+          calorieSnapshot: "350.000000",
+          nutrientSnapshot: { protein: { amount: "20.000000", unit: "g" } },
+        }),
+      ]);
+      expect(response.json().diary.summary.calorieTotal).toBe("350.000000");
+    });
+
+    it("adds to the day total next to a food entry, which stays kind food", async () => {
+      await requestAs(userAId, "POST", "/api/diary/2026-09-09/entries", entryInput());
+      const response = await requestAs(
+        userAId,
+        "POST",
+        "/api/diary/2026-09-09/quick-add",
+        quickAddInput({ name: "Street food" }),
+      );
+
+      const diary = response.json().diary;
+      expect(diary.summary.calorieTotal).toBe("597.500000");
+      expect(
+        diary.entries.map((entry: { kind: string; foodNameSnapshot: string }) => [
+          entry.kind,
+          entry.foodNameSnapshot,
+        ]),
+      ).toEqual([
+        ["food", "Chicken Test Food"],
+        ["quick_add", "Street food"],
+      ]);
+    });
+
+    it("saves one entry when the same request is sent twice", async () => {
+      const input = quickAddInput();
+      await requestAs(userAId, "POST", "/api/diary/2026-09-09/quick-add", input);
+      const repeat = await requestAs(
+        userAId,
+        "POST",
+        "/api/diary/2026-09-09/quick-add",
+        input,
+      );
+
+      expect(repeat.statusCode).toBe(200);
+      expect(repeat.json().diary.entries).toHaveLength(1);
+      expect(repeat.json().diary.summary.calorieTotal).toBe("350.000000");
+    });
+
+    it("changes the number and the meal, and can be deleted", async () => {
+      const created = await requestAs(
+        userAId,
+        "POST",
+        "/api/diary/2026-09-09/quick-add",
+        quickAddInput(),
+      );
+      const entryId = created.json().diary.entries[0].id as string;
+
+      const values = quickAddValues({ calories: 500, mealType: "lunch" });
+      const updated = await requestAs(
+        userAId,
+        "PATCH",
+        `/api/diary/quick-add/${entryId}`,
+        values,
+      );
+      const deleted = await requestAs(
+        userAId,
+        "DELETE",
+        `/api/diary/entries/${entryId}`,
+      );
+
+      expect(updated.statusCode).toBe(200);
+      expect(updated.json()).toMatchObject({
+        diary: {
+          entries: [
+            { id: entryId, kind: "quick_add", mealType: "lunch", calorieSnapshot: "500.000000" },
+          ],
+          summary: { calorieTotal: "500.000000" },
+        },
+      });
+      expect(deleted.json()).toMatchObject({
+        diary: { entries: [], summary: { calorieTotal: "0.000000" } },
+      });
+    });
+
+    it("returns 404 when User A changes User B's quick add", async () => {
+      const created = await requestAs(
+        userBId,
+        "POST",
+        "/api/diary/2026-09-08/quick-add",
+        quickAddInput(),
+      );
+      const entryId = created.json().diary.entries[0].id as string;
+      const values = quickAddValues({ calories: 1 });
+
+      const response = await requestAs(
+        userAId,
+        "PATCH",
+        `/api/diary/quick-add/${entryId}`,
+        values,
+      );
+
+      expect(response.statusCode).toBe(404);
+      const stored = await pool.query<{ calorie_snapshot: string }>(
+        "SELECT calorie_snapshot FROM food_entries WHERE id = $1",
+        [entryId],
+      );
+      expect(stored.rows).toEqual([{ calorie_snapshot: "350.000000" }]);
+    });
+
+    it.each([
+      ["zero calories", { calories: 0 }],
+      ["negative calories", { calories: -5 }],
+      ["a huge number", { calories: 20_001 }],
+      ["calories as text", { calories: "350" }],
+      ["a negative macro", { fatGrams: -1 }],
+      ["an empty name", { name: "  " }],
+      ["a food id", { foodId: randomUUID() }],
+      ["a client-set snapshot", { calorieSnapshot: "1" }],
+    ])("rejects %s", async (_label, patch) => {
+      const response = await requestAs(
+        userAId,
+        "POST",
+        "/api/diary/2026-09-09/quick-add",
+        { ...quickAddInput(), ...patch },
+      );
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({ error: { code: "INVALID_INPUT" } });
+    });
+  });
+
+  describe("copy", () => {
+    const sep8 = "2026-09-08T04:00:00.000Z";
+    const sep9 = "2026-09-09T04:00:00.000Z";
+
+    beforeEach(async () => {
+      await requestAs(
+        userAId,
+        "POST",
+        "/api/diary/2026-09-08/entries",
+        entryInput({ mealType: "lunch", consumedAt: sep8 }),
+      );
+      await requestAs(
+        userAId,
+        "POST",
+        "/api/diary/2026-09-08/quick-add",
+        quickAddInput({ mealType: "dinner", consumedAt: sep8 }),
+      );
+    });
+
+    it("copies a whole day, and a repeat of the request adds nothing", async () => {
+      const input = { clientId: randomUUID(), fromDate: "2026-09-08", consumedAt: sep9 };
+
+      const first = await requestAs(userAId, "POST", "/api/diary/2026-09-09/copy", input);
+      const repeat = await requestAs(userAId, "POST", "/api/diary/2026-09-09/copy", input);
+
+      expect(first.statusCode).toBe(200);
+      expect(first.json().copied).toBe(2);
+      expect(first.json().diary).toMatchObject({
+        localDate: "2026-09-09",
+        entries: [
+          { kind: "food", mealType: "lunch", foodId, calorieSnapshot: "247.500000" },
+          { kind: "quick_add", mealType: "dinner", calorieSnapshot: "350.000000" },
+        ],
+        summary: { calorieTotal: "597.500000" },
+      });
+      expect(repeat.json().copied).toBe(0);
+      expect(repeat.json().diary.entries).toHaveLength(2);
+      expect(repeat.json().diary.summary.calorieTotal).toBe("597.500000");
+
+      const source = await requestAs(userAId, "GET", "/api/diary/2026-09-08");
+      expect(source.json().diary.entries).toHaveLength(2);
+    });
+
+    it("copies one meal when a meal is named", async () => {
+      const response = await requestAs(userAId, "POST", "/api/diary/2026-09-09/copy", {
+        clientId: randomUUID(),
+        fromDate: "2026-09-08",
+        mealType: "dinner",
+        consumedAt: sep9,
+      });
+
+      expect(response.json().copied).toBe(1);
+      expect(response.json().diary).toMatchObject({
+        entries: [{ kind: "quick_add", mealType: "dinner" }],
+        summary: { calorieTotal: "350.000000" },
+      });
+    });
+
+    it("copies nothing from another user's day", async () => {
+      const response = await requestAs(userBId, "POST", "/api/diary/2026-09-09/copy", {
+        clientId: randomUUID(),
+        fromDate: "2026-09-08",
+        consumedAt: "2026-09-09T16:00:00.000Z",
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ copied: 0, diary: { entries: [] } });
+    });
+
+    it.each([
+      ["the same day as the source", { fromDate: "2026-09-09" }],
+      ["a time that is not on the target day", { consumedAt: sep8 }],
+      ["an invalid source date", { fromDate: "2026-02-30" }],
+      ["an unknown field", { userId: userBId }],
+    ])("rejects %s", async (_label, patch) => {
+      const response = await requestAs(userAId, "POST", "/api/diary/2026-09-09/copy", {
+        clientId: randomUUID(),
+        fromDate: "2026-09-08",
+        consumedAt: sep9,
+        ...patch,
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({ error: { code: "INVALID_INPUT" } });
+      const target = await requestAs(userAId, "GET", "/api/diary/2026-09-09");
+      expect(target.json().diary.entries).toEqual([]);
+    });
+  });
+
+  describe("previous meals", () => {
+    it("names the latest earlier day for each meal, and skips the day itself", async () => {
+      const log = (date: string, mealType: string, quantity: number) =>
+        requestAs(userAId, "POST", `/api/diary/${date}/entries`, {
+          ...entryInput({ mealType, quantity }),
+          consumedAt: `${date}T04:00:00.000Z`,
+        });
+      await log("2026-09-06", "dinner", 2);
+      await log("2026-09-07", "lunch", 1);
+      await log("2026-09-08", "lunch", 1);
+      await requestAs(userAId, "POST", "/api/diary/2026-09-08/quick-add", {
+        ...quickAddInput({ mealType: "lunch", name: "Soup" }),
+        consumedAt: "2026-09-08T04:00:00.000Z",
+      });
+      await log("2026-09-09", "dinner", 1);
+      await log("2026-09-08", "breakfast", 1);
+      await requestAs(
+        userBId,
+        "POST",
+        "/api/diary/2026-09-08/entries",
+        entryInput({ mealType: "snack", consumedAt: "2026-09-08T16:00:00.000Z" }),
+      );
+
+      const response = await requestAs(
+        userAId,
+        "GET",
+        "/api/diary/2026-09-09/previous-meals",
+      );
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({
+        meals: [
+          {
+            mealType: "breakfast",
+            localDate: "2026-09-08",
+            entryCount: 1,
+            calorieTotal: "165.000000",
+            names: ["Chicken Test Food"],
+          },
+          {
+            mealType: "lunch",
+            localDate: "2026-09-08",
+            entryCount: 2,
+            calorieTotal: "515.000000",
+            names: ["Chicken Test Food", "Soup"],
+          },
+          {
+            mealType: "dinner",
+            localDate: "2026-09-06",
+            entryCount: 1,
+            calorieTotal: "330.000000",
+            names: ["Chicken Test Food"],
+          },
+        ],
+      });
+    });
+  });
+
+  function quickAddValues(overrides: Record<string, unknown> = {}) {
+    return {
+      calories: 350,
+      mealType: "dinner",
+      consumedAt: "2026-09-08T16:30:00.000Z",
+      ...overrides,
+    };
+  }
+
+  function quickAddInput(overrides: Record<string, unknown> = {}) {
+    return { clientId: randomUUID(), ...quickAddValues(overrides) };
+  }
+
   function entryInput(overrides: Record<string, unknown> = {}) {
     return {
       clientId: randomUUID(),
