@@ -7,10 +7,10 @@ resources:
 images:
   - name: ghcr.io/example/biteiq-api
     newName: ghcr.io/agustinkiko/biteiq-api
-    newTag: main-9217601d16d8eb4548cdb15605a942f5e70b4060-14
+    newTag: main-11fe3b27a10e40eb78da21be55b14141ff46e4b9-16
   - name: ghcr.io/example/biteiq-web
     newName: ghcr.io/agustinkiko/biteiq-web
-    newTag: main-9217601d16d8eb4548cdb15605a942f5e70b4060-14
+    newTag: main-11fe3b27a10e40eb78da21be55b14141ff46e4b9-16
 patches:
   - patch: |-
       $patch: delete
