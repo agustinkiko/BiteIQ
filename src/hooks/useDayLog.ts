@@ -51,9 +51,13 @@ export function useDayLog(date?: string) {
       isError: server.isError,
       isOffline: server.isOffline,
       error: server.error,
+      pendingCount: server.pendingCount,
       createEntry: server.createEntry,
+      createQuickAdd: server.createQuickAdd,
       updateEntry: server.updateEntry,
-      deleteEntry: server.deleteEntry
+      updateQuickAdd: server.updateQuickAdd,
+      deleteEntry: server.deleteEntry,
+      copyFrom: server.copyFrom
     };
   }, [key, local, goal, server]);
 }

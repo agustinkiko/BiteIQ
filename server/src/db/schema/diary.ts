@@ -54,11 +54,12 @@ export const foodEntries = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     mealType: text("meal_type").notNull(),
+    entryKind: text("entry_kind").default("food").notNull(),
     foodId: uuid("food_id").references(() => foods.id, { onDelete: "set null" }),
     foodNameSnapshot: text("food_name_snapshot").notNull(),
     brandSnapshot: text("brand_snapshot"),
     sourceSnapshot: jsonb("source_snapshot").notNull(),
-    servingSnapshot: jsonb("serving_snapshot").notNull(),
+    servingSnapshot: jsonb("serving_snapshot"),
     quantity: numeric("quantity", { precision: 12, scale: 4 }).notNull(),
     consumedGrams: numeric("consumed_grams", { precision: 12, scale: 4 }),
     consumedMilliliters: numeric("consumed_milliliters", {
@@ -102,8 +103,8 @@ export const foodEntries = pgTable(
       sql`${table.consumedMilliliters} is null or ${table.consumedMilliliters} > 0`,
     ),
     check(
-      "food_entries_consumed_basis_check",
-      sql`(${table.consumedGrams} is not null and ${table.consumedMilliliters} is null) or (${table.consumedGrams} is null and ${table.consumedMilliliters} is not null)`,
+      "food_entries_entry_kind_shape_check",
+      sql`(${table.entryKind} = 'food' and ${table.servingSnapshot} is not null and ((${table.consumedGrams} is not null and ${table.consumedMilliliters} is null) or (${table.consumedGrams} is null and ${table.consumedMilliliters} is not null))) or (${table.entryKind} = 'quick_add' and ${table.foodId} is null and ${table.servingSnapshot} is null and ${table.consumedGrams} is null and ${table.consumedMilliliters} is null)`,
     ),
     check(
       "food_entries_calorie_snapshot_non_negative",

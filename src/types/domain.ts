@@ -338,6 +338,8 @@ export type Meal = {
   inference?: AIInference;
   photoUri?: string;
   notes?: string;
+  /** Saved on this device while offline. The server does not have it yet. */
+  pendingSync?: boolean;
 };
 
 export type ExerciseKind = "cardio" | "strength";

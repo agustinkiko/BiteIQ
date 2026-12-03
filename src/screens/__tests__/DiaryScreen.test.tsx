@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 import { defaultGoal } from "@/config/defaults";
 import { useDayLog } from "@/hooks/useDayLog";
 import { DiaryScreen } from "@/screens/DiaryScreen";
+import { shiftDateKey, todayKey } from "@/services/dates";
 import { emptyNutrition } from "@/services/nutritionMath";
 import { useAppStore } from "@/store/useAppStore";
 import { Meal } from "@/types/domain";
@@ -54,18 +55,27 @@ function renderDiary() {
   return navigation;
 }
 
-beforeEach(() => {
-  jest.clearAllMocks();
-  useAppStore.setState({ goal: defaultGoal, selectedDate: date });
-  jest.mocked(useDayLog).mockImplementation(() => ({
-    date: useAppStore.getState().selectedDate,
-    log: { date, meals: [breakfast], waterMl: 0, exercises: [] },
+// One per day the screen reads: the day on show, and today as the place a past day copies to.
+const copyToShownDay = jest.fn();
+const copyToToday = jest.fn();
+
+function setMeals(meals: Meal[]) {
+  jest.mocked(useDayLog).mockImplementation((requested?: string) => ({
+    date: requested ?? useAppStore.getState().selectedDate,
+    log: { date, meals, waterMl: 0, exercises: [] },
     totals: { ...emptyNutrition(), calories: 203 },
     remaining: defaultGoal.calories - 203,
     isLoading: false,
     isError: false,
-    isOffline: false
+    isOffline: false,
+    copyFrom: requested ? copyToToday : copyToShownDay
   }) as unknown as ReturnType<typeof useDayLog>);
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  useAppStore.setState({ goal: defaultGoal, selectedDate: date });
+  setMeals([breakfast]);
 });
 
 it("shows the month and eaten, target and left", () => {
@@ -112,4 +122,101 @@ it("keeps the offline notice", () => {
   } as unknown as ReturnType<typeof useDayLog>);
   renderDiary();
   expect(screen.getByText("OpenBowl is offline. Your saved days are still available.")).toBeTruthy();
+});
+
+it("opens the nutrition breakdown from the day total", () => {
+  const navigation = renderDiary();
+  fireEvent.press(screen.getByRole("button", { name: "Nutrition breakdown" }));
+  expect(navigation.navigate).toHaveBeenCalledWith("Nutrition", { date });
+});
+
+it("copies a past day onto today after a confirmation", async () => {
+  copyToToday.mockResolvedValue(3);
+  renderDiary();
+
+  fireEvent.press(screen.getByRole("button", { name: "Copy a day" }));
+  expect(screen.getByText("Copy this day to today?")).toBeTruthy();
+  expect(copyToToday).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByRole("button", { name: "Copy to today" }));
+
+  expect(await screen.findByText("Added 3 foods to today.")).toBeTruthy();
+  expect(copyToToday).toHaveBeenCalledTimes(1);
+  expect(copyToToday).toHaveBeenCalledWith({ clientId: expect.any(String), fromDate: date });
+  expect(copyToShownDay).not.toHaveBeenCalled();
+  expect(screen.queryByText("Copy this day to today?")).toBeNull();
+});
+
+it("copies the day before onto today when today is on show", async () => {
+  useAppStore.setState({ selectedDate: todayKey() });
+  copyToShownDay.mockResolvedValue(0);
+  renderDiary();
+
+  fireEvent.press(screen.getByRole("button", { name: "Copy a day" }));
+  fireEvent.press(screen.getByRole("button", { name: "Copy the day before" }));
+
+  expect(await screen.findByText("That day has no food to copy.")).toBeTruthy();
+  expect(copyToShownDay).toHaveBeenCalledWith({ clientId: expect.any(String), fromDate: shiftDateKey(todayKey(), -1) });
+  expect(copyToToday).not.toHaveBeenCalled();
+});
+
+it("copies nothing on Cancel, and retries a failed copy with the same id", async () => {
+  copyToToday.mockRejectedValueOnce(new Error("Reconnect to copy food from another day.")).mockResolvedValueOnce(1);
+  renderDiary();
+
+  fireEvent.press(screen.getByRole("button", { name: "Copy a day" }));
+  fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByText("Copy this day to today?")).toBeNull();
+  expect(copyToToday).not.toHaveBeenCalled();
+
+  fireEvent.press(screen.getByRole("button", { name: "Copy a day" }));
+  fireEvent.press(screen.getByRole("button", { name: "Copy to today" }));
+  expect(await screen.findByText("Reconnect to copy food from another day.")).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "Copy to today" }));
+  expect(await screen.findByText("Added 1 food to today.")).toBeTruthy();
+
+  const ids = copyToToday.mock.calls.map(([source]) => source.clientId);
+  expect(ids).toHaveLength(2);
+  expect(ids[1]).toBe(ids[0]);
+});
+
+it("marks a quick add as an estimate and opens it in the quick add editor", () => {
+  const quick: Meal = {
+    id: "entry-quick",
+    title: "Street food",
+    mealType: "snack",
+    capturedWith: "quick",
+    capturedAt: `${date}T04:00:00.000Z`,
+    entries: [{
+      id: "entry-quick",
+      userEdited: false,
+      foodItem: {
+        id: "entry-quick", name: "Street food", servingSize: "Estimate", quantity: 1,
+        nutrition: { ...emptyNutrition(), calories: 400 }, confidence: 1, provenance: ["manual_entry"]
+      }
+    }]
+  };
+  setMeals([breakfast, quick]);
+  const navigation = renderDiary();
+
+  expect(screen.getByText("Estimate")).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "Street food, Estimate, 400 kcal" }));
+  expect(navigation.navigate).toHaveBeenCalledWith("QuickAdd", {
+    date, mealType: "snack", mealId: "entry-quick", entryId: "entry-quick"
+  });
+});
+
+it("shows an entry that waits for a connection as not synced and does not open it", async () => {
+  const waiting: Meal = {
+    ...breakfast,
+    id: "pending:1",
+    mealType: "dinner",
+    pendingSync: true,
+    entries: [{ ...breakfast.entries[0], id: "pending:1" }]
+  };
+  setMeals([waiting]);
+  const navigation = renderDiary();
+
+  expect(screen.getByText("Not synced")).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "Greek yogurt, 2%, 200 g, 146 kcal, not synced" }));
+  await waitFor(() => expect(navigation.navigate).not.toHaveBeenCalled());
 });

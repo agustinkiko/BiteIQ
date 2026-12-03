@@ -8,7 +8,6 @@ import { MoreScreen } from "@/screens/MoreScreen";
 import { DiaryScreen } from "@/screens/DiaryScreen";
 import { HomeScreen } from "@/screens/HomeScreen";
 import { NutritionScreen } from "@/screens/NutritionScreen";
-import { QuickAddScreen } from "@/screens/QuickAddScreen";
 import { useAppStore } from "@/store/useAppStore";
 import { useOfflineStore } from "@/store/useOfflineStore";
 
@@ -27,8 +26,10 @@ jest.mock("@/hooks/useServerDayLog", () => ({
 }));
 
 jest.mock("@/repositories/diaryRepository", () => ({
+  createClientId: () => "99999999-9999-4999-8999-999999999999",
   diaryRepository: {
-    getDay: async (date: string) => ({ localDate: date, entries: [], summary: { calorieTotal: "0", nutrientTotals: {}, goalSnapshot: {} } })
+    getDay: async (date: string) => ({ localDate: date, entries: [], summary: { calorieTotal: "0", nutrientTotals: {}, goalSnapshot: {} } }),
+    previousMeals: async () => []
   }
 }));
 
@@ -51,7 +52,6 @@ const deferredFeatures = [
   "label",
   "voice",
   "naturalLanguageAi",
-  "quickAdd",
   "fasting",
   "subscriptions",
   "planning",
@@ -149,7 +149,13 @@ describe("deferred feature gates", () => {
     Object.assign(featureFlags, createFeatureFlags("production"));
     const navigation = { navigate: jest.fn() };
 
-    const home = render(React.createElement(HomeScreen, { navigation }));
+    const home = render(
+      React.createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        React.createElement(HomeScreen, { navigation: { ...navigation, addListener: () => () => undefined } })
+      )
+    );
     expect(home.queryByText("Water")).toBeNull();
     expect(home.queryByText("Exercise")).toBeNull();
     home.unmount();
@@ -218,39 +224,6 @@ describe("deferred feature gates", () => {
     expect(useAppStore.getState().chatMessages).toEqual([]);
     expect(useOfflineStore.getState().cachedDays[userA]).toBeUndefined();
     expect(queryClient.getQueryData(["diary", userA, "2026-09-08"])).toBeUndefined();
-  });
-
-  it("disables the local-only Quick Add screen in production", () => {
-    Object.assign(featureFlags, createFeatureFlags("production"));
-    const screen = render(
-      React.createElement(QuickAddScreen, {
-        navigation: { goBack: jest.fn() } as never,
-        route: {
-          key: "quick-add",
-          name: "QuickAdd",
-          params: { date: "2026-09-08", mealType: "lunch" }
-        }
-      })
-    );
-
-    expect(screen.queryByText("Add to diary")).toBeNull();
-  });
-
-  it("labels the development-only Quick Add screen", () => {
-    Object.assign(featureFlags, createFeatureFlags("development", true));
-    const screen = render(
-      React.createElement(QuickAddScreen, {
-        navigation: { goBack: jest.fn() } as never,
-        route: {
-          key: "quick-add",
-          name: "QuickAdd",
-          params: { date: "2026-09-08", mealType: "lunch" }
-        }
-      })
-    );
-
-    expect(screen.getByText(DEVELOPMENT_PREVIEW)).toBeTruthy();
-    expect(screen.getByText("Add to diary")).toBeTruthy();
   });
 });
 

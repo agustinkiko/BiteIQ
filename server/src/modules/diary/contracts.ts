@@ -53,6 +53,41 @@ export const createDiaryEntrySchema = z
 
 export const updateDiaryEntrySchema = z.object(entryValuesSchema).strict();
 
+const MAX_QUICK_ADD_CALORIES = 20_000;
+const MAX_QUICK_ADD_MACRO_GRAMS = 2_000;
+
+const quickAddMacroSchema = z
+  .number()
+  .finite()
+  .min(0)
+  .max(MAX_QUICK_ADD_MACRO_GRAMS)
+  .optional();
+
+const quickAddValuesSchema = {
+  name: z.string().trim().min(1).max(80).optional(),
+  calories: z.number().finite().positive().max(MAX_QUICK_ADD_CALORIES),
+  proteinGrams: quickAddMacroSchema,
+  carbohydrateGrams: quickAddMacroSchema,
+  fatGrams: quickAddMacroSchema,
+  mealType: mealTypeSchema,
+  consumedAt: z.string().datetime({ offset: true }),
+} as const;
+
+export const createQuickAddSchema = z
+  .object({ clientId: z.string().uuid(), ...quickAddValuesSchema })
+  .strict();
+
+export const updateQuickAddSchema = z.object(quickAddValuesSchema).strict();
+
+export const copyDiarySchema = z
+  .object({
+    clientId: z.string().uuid(),
+    fromDate: localDateSchema,
+    mealType: mealTypeSchema.optional(),
+    consumedAt: z.string().datetime({ offset: true }),
+  })
+  .strict();
+
 export const diaryDateParamsSchema = z
   .object({ date: localDateSchema })
   .strict();
@@ -63,6 +98,9 @@ export const diaryEntryParamsSchema = z
 
 export type CreateDiaryEntryInput = z.infer<typeof createDiaryEntrySchema>;
 export type UpdateDiaryEntryInput = z.infer<typeof updateDiaryEntrySchema>;
+export type CreateQuickAddInput = z.infer<typeof createQuickAddSchema>;
+export type UpdateQuickAddInput = z.infer<typeof updateQuickAddSchema>;
+export type CopyDiaryInput = z.infer<typeof copyDiarySchema>;
 
 export interface DiarySourceSnapshot {
   provider: string | null;
@@ -89,24 +127,48 @@ export interface DiaryServingSnapshot {
 
 export type DiaryGoalSnapshot = Record<string, unknown>;
 
-export interface DiaryEntryDto {
+interface DiaryEntryCommon {
   id: string;
   clientId: string;
   userId: string;
   mealType: MealType;
-  foodId: string | null;
   foodNameSnapshot: string;
   brandSnapshot: string | null;
   sourceSnapshot: DiarySourceSnapshot;
-  servingSnapshot: DiaryServingSnapshot;
   quantity: string;
-  consumedGrams: string | null;
-  consumedMilliliters: string | null;
   calorieSnapshot: string;
   nutrientSnapshot: NutrientValues;
   consumedAt: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** A food from the database, with the serving and weight that were eaten. */
+export interface FoodDiaryEntryDto extends DiaryEntryCommon {
+  kind: "food";
+  foodId: string | null;
+  servingSnapshot: DiaryServingSnapshot;
+  consumedGrams: string | null;
+  consumedMilliliters: string | null;
+}
+
+/** A typed-in calorie estimate. It has no food, serving or weight. */
+export interface QuickAddDiaryEntryDto extends DiaryEntryCommon {
+  kind: "quick_add";
+  foodId: null;
+  servingSnapshot: null;
+  consumedGrams: null;
+  consumedMilliliters: null;
+}
+
+export type DiaryEntryDto = FoodDiaryEntryDto | QuickAddDiaryEntryDto;
+
+export interface PreviousMealDto {
+  mealType: MealType;
+  localDate: string;
+  entryCount: number;
+  calorieTotal: string;
+  names: string[];
 }
 
 export interface DiarySummaryDto {

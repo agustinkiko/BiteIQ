@@ -22,6 +22,7 @@ import {
 } from "./setup.js";
 
 const userId = randomUUID();
+const otherUserId = randomUUID();
 
 describe("food route plugin", () => {
   const db = createDb(integrationDatabaseUrl);
@@ -380,6 +381,209 @@ describe("food route plugin", () => {
     await app.close();
   });
 
+  describe("usual foods", () => {
+    it("lists foods logged twice or more in that meal with the last amount, then other recent foods", async () => {
+      const often = await repository.upsertProviderFood(
+        providerFood({ externalId: "often", name: "Chicken breast, grilled" }),
+      );
+      const twice = await repository.upsertProviderFood(
+        providerFood({ externalId: "twice", name: "Jasmine rice, cooked" }),
+      );
+      const once = await repository.upsertProviderFood(
+        providerFood({ externalId: "once", name: "Broccoli, steamed" }),
+      );
+      const lunchOnly = await repository.upsertProviderFood(
+        providerFood({ externalId: "lunch", name: "Chicken wrap" }),
+      );
+      const breast = servingNamed(often, "1 breast");
+      await logFood(pool, userId, often, { day: 1, mealType: "dinner", serving: breast, quantity: "1", grams: "172" });
+      await logFood(pool, userId, often, { day: 2, mealType: "dinner", serving: breast, quantity: "1", grams: "172" });
+      await logFood(pool, userId, often, { day: 5, mealType: "dinner", serving: breast, quantity: "1.5", grams: "258" });
+      await logFood(pool, userId, twice, { day: 3, mealType: "dinner", serving: servingNamed(twice, "100 g"), quantity: "2", grams: "200" });
+      await logFood(pool, userId, twice, { day: 4, mealType: "dinner", serving: servingNamed(twice, "100 g"), quantity: "2", grams: "200" });
+      await logFood(pool, userId, once, { day: 6, mealType: "dinner", serving: servingNamed(once, "100 g"), quantity: "1", grams: "100" });
+      await logFood(pool, userId, lunchOnly, { day: 2, mealType: "lunch", serving: servingNamed(lunchOnly, "100 g"), quantity: "1", grams: "100" });
+      await logFood(pool, userId, lunchOnly, { day: 3, mealType: "lunch", serving: servingNamed(lunchOnly, "100 g"), quantity: "1", grams: "100" });
+      await insertUser(pool, otherUserId, "other-food-route@example.test");
+      await logFood(pool, otherUserId, once, { day: 6, mealType: "dinner", serving: servingNamed(once, "100 g"), quantity: "9", grams: "900" });
+      await logFood(pool, otherUserId, once, { day: 7, mealType: "dinner", serving: servingNamed(once, "100 g"), quantity: "9", grams: "900" });
+      const app = await buildFoodApp(registry());
+
+      const response = await requestAsUser(app, "/api/foods/usual?mealType=dinner");
+
+      expect(response.statusCode).toBe(200);
+      const body = response.json();
+      expect(body.usual).toEqual([
+        expect.objectContaining({
+          food: expect.objectContaining({ id: often.id, name: "Chicken breast, grilled" }),
+          servingId: breast.id,
+          servingName: "1 breast",
+          quantity: "1.5000",
+          consumedGrams: "258.0000",
+          calories: "425.700000",
+          useCount: 3,
+        }),
+        expect.objectContaining({
+          food: expect.objectContaining({ id: twice.id }),
+          quantity: "2.0000",
+          calories: "330.000000",
+          useCount: 2,
+        }),
+      ]);
+      expect(
+        body.recent.map((item: { food: { id: string }; useCount: number }) => [
+          item.food.id,
+          item.useCount,
+        ]),
+      ).toEqual([
+        [once.id, 1],
+        [lunchOnly.id, 2],
+      ]);
+      await app.close();
+    });
+
+    it("rebuilds the same weight when the logged serving no longer exists", async () => {
+      const food = await repository.upsertProviderFood(providerFood());
+      const gone = { id: randomUUID(), name: "1 old cup" };
+      await logFood(pool, userId, food, { day: 1, mealType: "lunch", serving: gone, quantity: "1", grams: "150" });
+      await logFood(pool, userId, food, { day: 2, mealType: "lunch", serving: gone, quantity: "1", grams: "150" });
+      const app = await buildFoodApp(registry());
+
+      const response = await requestAsUser(app, "/api/foods/usual?mealType=lunch");
+
+      expect(response.json().usual).toEqual([
+        expect.objectContaining({
+          servingId: servingNamed(food, "100 g").id,
+          servingName: "100 g",
+          quantity: "1.5000",
+          consumedGrams: "150.0000",
+          calories: "247.500000",
+        }),
+      ]);
+      await app.close();
+    });
+
+    it.each(["", "?mealType=brunch", "?mealType=dinner&limit=0"])(
+      'rejects the query "%s"',
+      async (query) => {
+        const app = await buildFoodApp(registry());
+
+        const response = await requestAsUser(app, `/api/foods/usual${query}`);
+
+        expect(response.statusCode).toBe(400);
+        expect(response.json()).toMatchObject({ error: { code: "INVALID_INPUT" } });
+        await app.close();
+      },
+    );
+  });
+
+  describe("cooking fats", () => {
+    it("offers each fat as a food portion, and fetches each food once", async () => {
+      const development = createDevelopmentNutritionProvider({ nodeEnv: "test" });
+      const fetched: string[] = [];
+      const counting: NutritionProvider = {
+        ...development,
+        async getFood(externalId) {
+          fetched.push(externalId);
+          return development.getFood(externalId);
+        },
+      };
+      const app = await buildFoodApp(registry(counting));
+
+      const first = await requestAsUser(app, "/api/foods/cooking-fats");
+      const second = await requestAsUser(app, "/api/foods/cooking-fats");
+
+      expect(first.statusCode).toBe(200);
+      expect(first.json().warnings).toEqual([]);
+      expect(first.json().fats).toEqual([
+        expect.objectContaining({
+          key: "olive_oil_tsp",
+          label: "1 tsp oil",
+          detail: "1 tsp olive oil",
+          servingName: "1 tsp",
+          quantity: "1.0000",
+          consumedGrams: "4.5000",
+          calories: "39.780000",
+        }),
+        expect.objectContaining({
+          key: "olive_oil_tbsp",
+          servingName: "1 tbsp",
+          quantity: "1.0000",
+          consumedGrams: "13.5000",
+          calories: "119.340000",
+        }),
+        // The butter fixture has no 5 g serving, so 5 g is built from 1 tbsp (14.2 g).
+        expect.objectContaining({
+          key: "butter_pat",
+          servingName: "1 tbsp",
+          quantity: "0.3521",
+          consumedGrams: "4.9998",
+          calories: "35.848709",
+        }),
+      ]);
+      expect(second.json().fats).toEqual(first.json().fats);
+      expect(fetched).toEqual(["olive-oil-test-food", "butter-test-food"]);
+
+      const stored = await requestAsUser(
+        app,
+        `/api/foods/${first.json().fats[0].food.id}`,
+      );
+      expect(stored.json().food.name).toBe("Olive Oil Test Food");
+      await app.close();
+    });
+
+    it("returns no fats and one warning when the provider is down", async () => {
+      const app = await buildFoodApp(
+        registry({
+          ...providerReturning([]),
+          async getFood() {
+            throw new Error("USDA_TIMEOUT");
+          },
+        }),
+      );
+
+      const response = await requestAsUser(app, "/api/foods/cooking-fats");
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({
+        fats: [],
+        warnings: [
+          {
+            code: "NUTRITION_PROVIDER_UNAVAILABLE",
+            provider: "usda",
+            message: "The nutrition database is unavailable. Try again.",
+          },
+        ],
+      });
+      await app.close();
+    });
+
+    it("leaves out a fat whose provider id now names another food", async () => {
+      const app = await buildFoodApp(
+        registry({
+          ...providerReturning([]),
+          async getFood(externalId) {
+            return providerFood({ externalId, name: "Chicken breast, cooked" });
+          },
+        }),
+      );
+
+      const response = await requestAsUser(app, "/api/foods/cooking-fats");
+
+      expect(response.json()).toEqual({ fats: [], warnings: [] });
+      await app.close();
+    });
+
+    it("returns no fats when no provider is set up", async () => {
+      const app = await buildFoodApp(registry());
+
+      const response = await requestAsUser(app, "/api/foods/cooking-fats");
+
+      expect(response.json()).toEqual({ fats: [], warnings: [] });
+      await app.close();
+    });
+  });
+
   async function buildFoodApp(providers: NutritionProviderRegistry) {
     const app = Fastify({ logger: false });
     registerErrorHandler(app);
@@ -507,11 +711,67 @@ function providerFood(overrides: Partial<ProviderFood> = {}): ProviderFood {
   };
 }
 
-async function insertUser(pool: Pool, id: string): Promise<void> {
+function servingNamed(
+  food: { servings: { id: string; name: string }[] },
+  name: string,
+): { id: string; name: string } {
+  const serving = food.servings.find((item) => item.name === name);
+  if (!serving) throw new Error(`Test food has no serving named ${name}`);
+  return serving;
+}
+
+/** Logs one entry on September `day`, 2026, with the given serving snapshot. */
+async function logFood(
+  pool: Pool,
+  ownerId: string,
+  food: { id: string; name: string },
+  entry: {
+    day: number;
+    mealType: string;
+    serving: { id: string; name: string };
+    quantity: string;
+    grams: string;
+  },
+): Promise<void> {
+  const localDate = `2026-09-${String(entry.day).padStart(2, "0")}`;
+  const day = await pool.query<{ id: string }>(
+    `INSERT INTO diary_days (user_id, local_date, goal_snapshot)
+     VALUES ($1, $2, '{}'::jsonb)
+     ON CONFLICT (user_id, local_date) DO UPDATE SET updated_at = NOW()
+     RETURNING id`,
+    [ownerId, localDate],
+  );
+  await pool.query(
+    `INSERT INTO food_entries
+       (client_id, diary_day_id, user_id, meal_type, food_id,
+        food_name_snapshot, source_snapshot, serving_snapshot, quantity,
+        consumed_grams, calorie_snapshot, nutrient_snapshot, consumed_at)
+     VALUES ($1, $2, $3, $4, $5, $6, '{}'::jsonb, $7::jsonb, $8, $9, 1,
+             '{}'::jsonb, $10)`,
+    [
+      randomUUID(),
+      day.rows[0]!.id,
+      ownerId,
+      entry.mealType,
+      food.id,
+      food.name,
+      JSON.stringify(entry.serving),
+      entry.quantity,
+      entry.grams,
+      `${localDate}T04:00:00.000Z`,
+    ],
+  );
+}
+
+async function insertUser(
+  pool: Pool,
+  id: string,
+  email = "food-route@example.test",
+): Promise<void> {
   await pool.query(
     `INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at)
-     VALUES ($1, 'Food Route User', 'food-route@example.test', false, NOW(), NOW())`,
-    [id],
+     VALUES ($1, 'Food Route User', $2, false, NOW(), NOW())`,
+    [id, email],
   );
   await pool.query(
     `INSERT INTO user_profiles

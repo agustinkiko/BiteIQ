@@ -6,10 +6,13 @@ import type { AuthenticatedUser } from "../../auth/types.js";
 import type { BiteIqDatabase } from "../../db/client.js";
 import { ApiError, ErrorCode } from "../../errors.js";
 import {
+  copyDiarySchema,
   createDiaryEntrySchema,
+  createQuickAddSchema,
   diaryDateParamsSchema,
   diaryEntryParamsSchema,
   updateDiaryEntrySchema,
+  updateQuickAddSchema,
 } from "./contracts.js";
 import {
   createDiaryRepository,
@@ -43,6 +46,43 @@ export const diaryRoutes: FastifyPluginAsync<DiaryRoutesOptions> = async (
         repository.createEntry(user.id, input),
       ),
     };
+  });
+
+  app.post("/api/diary/:date/quick-add", async (request) => {
+    const user = await resolveUser(request);
+    parseInput(diaryDateParamsSchema, request.params);
+    const input = parseInput(createQuickAddSchema, request.body);
+    return {
+      diary: await withRepositoryErrors(() =>
+        repository.createQuickAdd(user.id, input),
+      ),
+    };
+  });
+
+  app.patch("/api/diary/quick-add/:id", async (request) => {
+    const user = await resolveUser(request);
+    const params = parseInput(diaryEntryParamsSchema, request.params);
+    const input = parseInput(updateQuickAddSchema, request.body);
+    const diary = await withRepositoryErrors(() =>
+      repository.updateQuickAdd(user.id, params.id, input),
+    );
+    if (!diary) throw entryNotFound();
+    return { diary };
+  });
+
+  app.post("/api/diary/:date/copy", async (request) => {
+    const user = await resolveUser(request);
+    const params = parseInput(diaryDateParamsSchema, request.params);
+    const input = parseInput(copyDiarySchema, request.body);
+    return withRepositoryErrors(() =>
+      repository.copyEntries(user.id, params.date, input),
+    );
+  });
+
+  app.get("/api/diary/:date/previous-meals", async (request) => {
+    const user = await resolveUser(request);
+    const params = parseInput(diaryDateParamsSchema, request.params);
+    return { meals: await repository.previousMeals(user.id, params.date) };
   });
 
   app.patch("/api/diary/entries/:id", async (request) => {

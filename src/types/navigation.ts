@@ -21,7 +21,7 @@ export type RootStackParamList = {
     date: string;
   };
   /**
-   * Serving/quantity editor. `add` needs a `foodId` from the database; `edit`
+   * The portion screen. `add` needs a `foodId` from the database; `edit`
    * needs the diary coordinates of an already-logged entry.
    */
   FoodDetail: {
@@ -31,10 +31,18 @@ export type RootStackParamList = {
     foodId?: string;
     mealId?: string;
     entryId?: string;
+    /** In `add` mode, start from a usual portion in place of one default serving. */
+    servingId?: string;
+    quantity?: number;
   };
+  /** Calories typed in by hand. With `mealId` and `entryId` it edits a logged quick add. */
   QuickAdd: {
     date: string;
     mealType: MealType;
+    /** Starts the name field, for example with a search that found nothing. */
+    name?: string;
+    mealId?: string;
+    entryId?: string;
   };
   Nutrition: {
     date: string;

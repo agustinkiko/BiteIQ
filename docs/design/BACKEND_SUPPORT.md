@@ -4,7 +4,7 @@ This page lists every step and button in the Penpot flows. For each one
 it names the server route that supports it, or the build phase that adds
 the route. The flow maps in Penpot show the same status on each step.
 
-Checked on 2026-12-02 against `server/src/app.ts` and
+Checked on 2026-12-03 against `server/src/app.ts` and
 `server/src/modules/*/routes.ts`.
 
 To list the routes again, run this command in `server/`:
@@ -30,7 +30,9 @@ grep -rnoE "app\.(get|post|put|patch|delete|all)\(\s*\"[^\"]+" src --include=*.t
 | Profile | `GET /api/me`, `PATCH /api/me` |
 | Goals | `GET /api/goals`, `POST /api/goals/calculate`, `PUT /api/goals` |
 | Diary | `GET /api/diary/:date`, `POST /api/diary/:date/entries`, `PATCH /api/diary/entries/:id`, `DELETE /api/diary/entries/:id` |
-| Foods | `GET /api/foods/search`, `GET /api/foods/:id` |
+| Quick add | `POST /api/diary/:date/quick-add`, `PATCH /api/diary/quick-add/:id` |
+| Copy | `POST /api/diary/:date/copy`, `GET /api/diary/:date/previous-meals` |
+| Foods | `GET /api/foods/search`, `GET /api/foods/:id`, `GET /api/foods/usual`, `GET /api/foods/cooking-fats` |
 
 The live web build hides every unfinished feature. `deploy/web.Dockerfile`
 sets `EXPO_PUBLIC_ENABLE_PREVIEWS=false`, so no live button calls a
@@ -71,15 +73,21 @@ route that does not exist.
 | **Log food** | E1 | Opens the search | Live |
 | Search field | B3 | `GET /api/foods/search` | Live |
 | Portion, **Add to dinner** | B4 | `POST /api/diary/:date/entries` | Live |
-| "Your usual dinners", 1-tap **+**, "Recent", "After a few days" tip | B3, E1 | No usual-foods or recent-foods route | Phase 4 |
-| "Cooked with?" chips | B4 | An entry holds one food. No cooking fat field. | Phase 4 |
-| **Quick add** | B3, E1, E2, P7, P9 | An entry needs a `foodId` | Phase 4 |
+| "Your usual dinners", 1-tap **+**, "Recent" | B3 | `GET /api/foods/usual`, then `POST /api/diary/:date/entries` | Live |
+| "After a few days" tip | E1 | None | App only |
+| "Cooked with?" chips | B4 | `GET /api/foods/cooking-fats`. The fat is a second diary entry. | Live |
+| **Quick add** | B3, E1, E2 | `POST /api/diary/:date/quick-add`. The entry has `kind: "quick_add"`. | Live |
+| **Quick add** from a photo | P7, P9 | Same route. The screens wait for photo logging. | Phase 8 |
 | **Create it as a recipe**, **Recipes** | E2, B3 | No recipes | Phase 5 |
-| Search is down, **Try search again** | E4 | Search works. The fallback list needs usual foods. | Phase 4 |
-| Offline queue, "Not synced" | E3 | `clientId` on create makes a retry safe | Live |
+| Search is down, **Try search again** | E4 | `GET /api/foods/usual` still answers | Live |
+| Offline queue, "Not synced" | E3 | `clientId` on create makes a retry safe, for a food and for a quick add | Live |
 | "Shared pots update when you reconnect" note | E3 | No pots | Phase 5 |
 | **Barcode** | B3, P10 | No barcode lookup | Phase 8 |
-| **Repeat Monday's** | B2 | No copy route | Phase 4 |
+| **Repeat Monday's** | B2 | `GET /api/diary/:date/previous-meals`, then `POST /api/diary/:date/copy` with `mealType` | Live |
+
+A search with fewer than 3 letters returns the foods you logged most
+recently. The app does not use this. It reads `GET /api/foods/usual`,
+which also returns the amount you last logged.
 
 ## Flow 4: Household and shared pots
 
@@ -112,7 +120,8 @@ No recipe screen is designed yet. Every step needs phase 5.
 | Edit amount, move to another meal | Not designed | `PATCH /api/diary/entries/:id` | Live |
 | Delete | Not designed | `DELETE /api/diary/entries/:id` | Live |
 | Undo a delete | Not designed | The app adds the entry again | Live |
-| Copy a meal or day | C2 (copy icon) | No copy route | Phase 4 |
+| Copy a day | C2 (copy icon) | `POST /api/diary/:date/copy` | Live |
+| Edit or delete a quick add | Not designed | `PATCH /api/diary/quick-add/:id`, `DELETE /api/diary/entries/:id` | Live |
 | Nutrition | C3 | Totals come from the diary day | Live |
 | "Shared pot" badge | C2 | No pots | Phase 5 |
 
@@ -162,11 +171,12 @@ Anthropic, OpenAI, or an OpenAI-compatible server such as Ollama.
 Penpot has 42 phone screens. To count them, run
 `ls docs/design/penpot | grep -vcE "^(Flow|Tokens)"`.
 
-- **5 screens need only live routes:** F1.4, F1.5, F1.6, F1.6b and C3.
-- **12 screens work in part:** B1, B2, B3, B4, C1, C2, C4, C5, E1, E3,
-  F1.1 and F1.7. The tables above name the part that waits.
-- **25 screens wait for phases 4 to 10:** B5, E2, E4, F1.2, F1.3, F1.8,
-  H1 to H4, M1 to M5 and P1 to P10.
+- **8 screens need only live routes:** B4, C3, E1, E4, F1.4, F1.5, F1.6
+  and F1.6b.
+- **11 screens work in part:** B1, B2, B3, C1, C2, C4, C5, E2, E3, F1.1
+  and F1.7. The tables above name the part that waits.
+- **23 screens wait for phases 5 to 10:** B5, F1.2, F1.3, F1.8, H1 to H4,
+  M1 to M5 and P1 to P10.
 
 The tab bar on B2, C2, C5, E1 and E3 shows **Snap** (phase 8) and
 **Progress** (phase 6). The app shows **Log** in place of **Snap** and

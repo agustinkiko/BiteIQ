@@ -1,96 +1,92 @@
 import { Ionicons } from "@expo/vector-icons";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, TextInput, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useQuery } from "@tanstack/react-query";
+import { ReactNode, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from "react-native";
 
+import { authClient } from "@/auth/authClient";
 import { AppText } from "@/components/AppText";
-import { Segmented } from "@/components/Segmented";
+import { Button } from "@/components/Button";
+import { Card } from "@/components/Card";
+import { GradientFill } from "@/components/GradientFill";
+import { PressableScale } from "@/components/motion";
+import { Overline } from "@/components/Overline";
+import { Screen } from "@/components/Screen";
+import { ScreenTitle } from "@/components/ScreenTitle";
+import { EstimateBadge, SourceBadge } from "@/components/SourceBadge";
 import { noBrowserOutline } from "@/components/TextField";
 import { featureFlags } from "@/config/features";
-import { colors, elevation, fonts, layout, radius, spacing } from "@/config/theme";
-import { foodRepository } from "@/repositories/foodRepository";
-import { sourceLabels } from "@/services/food/foodSources";
+import { colors, fonts, gradients, radius, spacing } from "@/config/theme";
+import { useDayLog } from "@/hooks/useDayLog";
+import { createClientId } from "@/repositories/diaryRepository";
+import { FoodPortion, foodRepository } from "@/repositories/foodRepository";
+import { formatAmount, mealPlural, mealWord } from "@/services/amounts";
 import { previewNutrition } from "@/services/foodEntry";
-import {
-  SearchScope,
-  foodQualityLabel,
-  frequentFoods,
-  recentFoods,
-  scopeLabel,
-  searchFoods,
-  searchScopes
-} from "@/services/foodSearch";
 import { useAppStore } from "@/store/useAppStore";
-import { DatabaseFood, FoodSearchWarning, MealType } from "@/types/domain";
+import { DatabaseFood } from "@/types/domain";
 import { RootStackParamList } from "@/types/navigation";
 
 type Props = NativeStackScreenProps<RootStackParamList, "FoodSearch">;
 
-type Tab = "all" | "recent" | "frequent";
-
 const DEBOUNCE_MS = 250;
-const NO_LOCAL_RECENTS: ReturnType<typeof useAppStore.getState>["recentFoods"] = [];
+const MIN_QUERY_LENGTH = 2;
 
+type SearchState =
+  | { status: "idle" }
+  | { status: "searching" }
+  /** The search did not run, or the food database did not answer. */
+  | { status: "down"; foods: DatabaseFood[] }
+  | { status: "done"; foods: DatabaseFood[] };
+
+/**
+ * Add to a meal (Penpot B3), with its two dead ends: no match (E2) and food
+ * search down (E4). With no search text it lists the person's usual foods for
+ * this meal. One tap on + logs the usual portion.
+ */
 export function FoodSearchScreen({ navigation, route }: Props) {
   const { mealType, date } = route.params;
-  const [query, setQuery] = useState("");
-  const [searchFocused, setSearchFocused] = useState(false);
-  const [scope, setScope] = useState<SearchScope>("all");
-  const [tab, setTab] = useState<Tab>("all");
-  const [serverFoods, setServerFoods] = useState<DatabaseFood[]>([]);
-  const [warnings, setWarnings] = useState<FoodSearchWarning[]>([]);
-  const [searchError, setSearchError] = useState(false);
-  const [searching, setSearching] = useState(false);
-
-  const recents = useAppStore((state) =>
-    featureFlags.localFoodHistory.enabled ? state.recentFoods : NO_LOCAL_RECENTS
-  );
+  const userId = authClient.useSession().data?.user.id;
+  const day = useDayLog(date);
   const cacheFood = useAppStore((state) => state.cacheFood);
+  const [query, setQuery] = useState("");
+  const [focused, setFocused] = useState(false);
+  const [search, setSearch] = useState<SearchState>({ status: "idle" });
+  const [attempt, setAttempt] = useState(0);
+  const [savingFoodId, setSavingFoodId] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+  const trimmed = query.trim();
+  const meal = mealWord(mealType);
+  const meals = mealPlural(mealType);
 
-  const localResults = useMemo(() => {
-    if (query.trim()) return [];
-    if (!featureFlags.localFoodHistory.enabled) return [];
-    if (tab === "recent") return recentFoods(recents, 40);
-    if (tab === "frequent") return frequentFoods(recents, 40);
-    return searchFoods("", { scope, limit: 60 });
-  }, [query, scope, tab, recents]);
+  const usualFoods = useQuery({
+    // Under "diary" and the user id, so sign-out clears it with the diary.
+    queryKey: ["diary", userId, "usual-foods", mealType],
+    enabled: Boolean(userId),
+    queryFn: ({ signal }) => foodRepository.usual(mealType, signal)
+  });
+  const usual: FoodPortion[] = usualFoods.data?.usual ?? [];
+  const recent: FoodPortion[] = usualFoods.data?.recent ?? [];
 
-  // Remote catalogs are queried on a debounce so typing doesn't fan out a
-  // request per keystroke. Each new query aborts the one still in flight.
+  // Typing does not send a request per key. Each new search cancels the one in flight.
   const abortRef = useRef<AbortController>();
-
   useEffect(() => {
-    const trimmed = query.trim();
-    const serverHistory = !trimmed && tab !== "all" && !featureFlags.localFoodHistory.enabled;
     abortRef.current?.abort();
-    setServerFoods([]);
-    setWarnings([]);
-
-    if (!serverHistory && trimmed.length < 2) {
-      setSearchError(false);
-      setSearching(false);
+    if (trimmed.length < MIN_QUERY_LENGTH) {
+      setSearch({ status: "idle" });
       return;
     }
 
     const controller = new AbortController();
     abortRef.current = controller;
-    setSearching(true);
-    setSearchError(false);
-
+    setSearch({ status: "searching" });
     const timer = setTimeout(async () => {
       try {
         const result = await foodRepository.search(trimmed, controller.signal);
         if (controller.signal.aborted) return;
-        setServerFoods(result.foods);
-        setWarnings(result.warnings);
+        setSearch({ status: result.warnings.length > 0 ? "down" : "done", foods: result.foods });
       } catch (error) {
         if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) return;
-        setServerFoods([]);
-        setWarnings([]);
-        setSearchError(true);
-      } finally {
-        if (!controller.signal.aborted) setSearching(false);
+        setSearch({ status: "down", foods: [] });
       }
     }, DEBOUNCE_MS);
 
@@ -98,335 +94,354 @@ export function FoodSearchScreen({ navigation, route }: Props) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, tab]);
+  }, [trimmed, attempt]);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
-
-  const results = useMemo(() => {
-    if (!query.trim()) {
-      return tab !== "all" && !featureFlags.localFoodHistory.enabled ? serverFoods : localResults;
-    }
-    return scope === "all" ? serverFoods : serverFoods.filter((food) => food.category === scope);
-  }, [localResults, query, scope, serverFoods, tab]);
-
-  const historyTabs: { value: Tab; label: string }[] = [
-    { value: "all", label: "All foods" },
-    { value: "recent", label: "Recent" },
-    ...(featureFlags.localFoodHistory.enabled
-      ? [{ value: "frequent" as const, label: "Frequent" }]
-      : [])
-  ];
-
-  function openFood(food: DatabaseFood) {
-    // Cache before navigating so the detail screen can resolve it by id.
+  function openFood(food: DatabaseFood, portion?: FoodPortion) {
+    // Cache before navigating so the portion screen can show the food at once.
     cacheFood(food);
-    navigation.navigate(
-      "FoodDetail",
-      { mode: "add", date, mealType, foodId: food.id }
-    );
+    navigation.navigate("FoodDetail", {
+      mode: "add",
+      date,
+      mealType,
+      foodId: food.id,
+      ...(portion ? { servingId: portion.servingId, quantity: portion.quantity } : {})
+    });
   }
 
+  // A failed add keeps its id, so the next tap on the same food retries it and cannot log it twice.
+  const retryIds = useRef(new Map<string, string>());
+  async function logUsualPortion(portion: FoodPortion) {
+    if (savingFoodId) return;
+    setSavingFoodId(portion.food.id);
+    setNotice(undefined);
+    const clientId = retryIds.current.get(portion.food.id) ?? createClientId();
+    retryIds.current.set(portion.food.id, clientId);
+    try {
+      const nutrition = previewNutrition(portion.food, portion.servingId, portion.quantity);
+      const result = await day.createEntry(
+        { foodId: portion.food.id, servingId: portion.servingId, quantity: portion.quantity, mealType, clientId },
+        {
+          name: portion.food.name,
+          detail: formatAmount(portion.quantity, portion.servingLabel),
+          calories: portion.calories,
+          proteinGrams: nutrition.proteinGrams,
+          carbGrams: nutrition.carbGrams,
+          fatGrams: nutrition.fatGrams
+        }
+      );
+      retryIds.current.delete(portion.food.id);
+      setNotice(
+        result.queued
+          ? `${portion.food.name} is saved on this phone. It syncs when you're back online.`
+          : `Added ${portion.food.name} to ${meal}.`
+      );
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "That food was not added. Try again.");
+    } finally {
+      setSavingFoodId(undefined);
+    }
+  }
+
+  function openQuickAdd(name?: string) {
+    navigation.navigate("QuickAdd", { date, mealType, ...(name ? { name } : {}) });
+  }
+
+  const usualList = (title: string) => (
+    <PortionList
+      title={title}
+      portions={usual}
+      savingFoodId={savingFoodId}
+      onOpen={(portion) => openFood(portion.food, portion)}
+      onAdd={logUsualPortion}
+      meal={meal}
+    />
+  );
+
   return (
-    <SafeAreaView style={styles.safe} edges={["top"]}>
-      <View style={styles.column}>
-        <View style={styles.header}>
-          <View style={styles.headerSide}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close" hitSlop={10} onPress={() => navigation.goBack()} style={styles.closeButton}>
-              <Ionicons name="arrow-back" size={24} color={colors.ink} />
-            </Pressable>
-          </View>
-          <AppText variant="h2" weight="700" style={styles.headerTitle} accessibilityLabel={mealLabel(mealType)}>
-            {mealName(mealType)}
-          </AppText>
-          {featureFlags.quickAdd.enabled ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Quick add calories"
-              hitSlop={10}
-              onPress={() => navigation.navigate("QuickAdd", { date, mealType })}
-            >
-              <AppText weight="600" color={colors.primary}>
-                Quick add
-              </AppText>
-              {featureFlags.quickAdd.label ? (
-                <AppText variant="tiny" color={colors.muted}>
-                  {featureFlags.quickAdd.label}
-                </AppText>
-              ) : null}
-            </Pressable>
-          ) : (
-            <View style={styles.headerSide} />
-          )}
-        </View>
+    <Screen contentStyle={styles.screen}>
+      <ScreenTitle title={`Add to ${meal}`} onBack={() => navigation.goBack()} />
 
-        <View style={[styles.searchRow, searchFocused ? styles.searchRowFocused : null]}>
-          <Ionicons name="search" size={20} color={searchFocused ? colors.primary : colors.subtle} />
-          <TextInput
-            accessibilityLabel="Search for a food"
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search for a food"
-            placeholderTextColor={colors.subtle}
-            style={[styles.searchInput, noBrowserOutline]}
-            onFocus={() => setSearchFocused(true)}
-            onBlur={() => setSearchFocused(false)}
-            selectionColor={colors.primary}
-            autoCorrect={false}
-            returnKeyType="search"
-          />
-          {searching ? <ActivityIndicator color={colors.primary} size="small" /> : null}
-          {query && !searching ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={10} onPress={() => setQuery("")}>
-              <Ionicons name="close-circle" size={20} color={colors.subtle} />
-            </Pressable>
-          ) : null}
-        </View>
-
-        {featureFlags.mealPhoto.enabled ||
-        featureFlags.barcode.enabled ||
-        featureFlags.voice.enabled ||
-        featureFlags.naturalLanguageAi.enabled ? (
-          <View style={styles.captureRow}>
-            {featureFlags.mealPhoto.enabled ? (
-              <CaptureChip
-                icon="camera"
-                label="Photo"
-                previewLabel={featureFlags.mealPhoto.label}
-                onPress={() => navigation.navigate("AddMeal", { preferredMode: "photo", mealType, date })}
-              />
-            ) : null}
-            {featureFlags.barcode.enabled ? (
-              <CaptureChip
-                icon="barcode"
-                label="Barcode"
-                previewLabel={featureFlags.barcode.label}
-                onPress={() => navigation.navigate("AddMeal", { preferredMode: "barcode", mealType, date })}
-              />
-            ) : null}
-            {featureFlags.voice.enabled ? (
-              <CaptureChip
-                icon="mic"
-                label="Voice"
-                previewLabel={featureFlags.voice.label}
-                onPress={() => navigation.navigate("AddMeal", { preferredMode: "voice", mealType, date })}
-              />
-            ) : null}
-            {featureFlags.naturalLanguageAi.enabled ? (
-              <CaptureChip
-                icon="sparkles"
-                label="Describe"
-                previewLabel={featureFlags.naturalLanguageAi.label}
-                onPress={() => navigation.navigate("AddMeal", { preferredMode: "text", mealType, date })}
-              />
-            ) : null}
-          </View>
-        ) : null}
-
-        {query.trim() ? (
-          <View style={styles.scopeRow}>
-            <Segmented scrollable value={scope} onChange={setScope} options={searchScopes.map((item) => ({ value: item, label: scopeLabel(item) }))} />
-          </View>
-        ) : (
-          <View style={styles.tabRow}>
-            <Segmented
-              variant="underline"
-              value={tab}
-              onChange={setTab}
-              options={historyTabs}
-            />
-            {featureFlags.localFoodHistory.label ? (
-              <AppText variant="tiny" color={colors.muted}>
-                {featureFlags.localFoodHistory.label} • Recent and Frequent use this device's history.
-              </AppText>
-            ) : null}
-          </View>
-        )}
-
-        {warnings.length ? (
-          <View style={styles.errorBar}>
-            <Ionicons name="cloud-offline-outline" size={16} color={colors.warning} />
-            <AppText variant="tiny" color={colors.warning} style={styles.errorText}>
-              {warnings.map((warning) => `${providerLabel(warning.provider)}: ${warning.message}`).join(" • ")}
-            </AppText>
-          </View>
-        ) : null}
-
-        <FlatList
-          data={results}
-          keyExtractor={(item) => item.id}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.list}
-          ListHeaderComponent={results.length ? (
-            <AppText variant="h3" weight="700" style={styles.listTitle}>
-              {query.trim() ? "Results" : tab === "all" ? "Foods" : tab === "recent" ? "History" : "Frequent"}
-            </AppText>
-          ) : null}
-          ItemSeparatorComponent={() => <View style={styles.separator} />}
-          ListEmptyComponent={<EmptyState query={query} tab={tab} searching={searching} failed={searchError} />}
-          renderItem={({ item }) => <FoodRow food={item} onPress={() => openFood(item)} />}
+      <View style={[styles.searchRow, focused ? styles.searchRowFocused : null]}>
+        <Ionicons name="search" size={20} color={colors.muted} />
+        <TextInput
+          accessibilityLabel="Search foods"
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search foods"
+          placeholderTextColor={colors.subtle}
+          style={[styles.searchInput, noBrowserOutline]}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          selectionColor={colors.primary}
+          autoCorrect={false}
+          returnKeyType="search"
         />
+        {search.status === "searching" ? <ActivityIndicator color={colors.primary} size="small" /> : null}
+        {query && search.status !== "searching" ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={10} onPress={() => setQuery("")}>
+            <Ionicons name="close" size={22} color={colors.muted} />
+          </Pressable>
+        ) : null}
       </View>
-    </SafeAreaView>
-  );
-}
 
-function FoodRow({ food, onPress }: { food: DatabaseFood; onPress: () => void }) {
-  const serving = food.servings[0];
-  const nutrition = previewNutrition(food, serving.id, 1);
-
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}>
-      <View style={styles.rowCopy}>
-        <AppText weight="600" numberOfLines={2}>
-          {food.name}
-        </AppText>
-        <View style={styles.rowMeta}>
-          <AppText variant="small" color={colors.muted} numberOfLines={1} style={styles.rowServing}>
-            {serving.label}
-            {food.brand ? ` • ${food.brand}` : ""}
-          </AppText>
-          <View style={styles.sourceTag}>
-            <AppText variant="tiny" color={colors.subtle}>
-              {foodQualityLabel(food) === "Development example" ? "Development example" : sourceLabels[food.source]}
-            </AppText>
-          </View>
+      {notice ? (
+        <View accessibilityRole="alert" style={styles.notice}>
+          <AppText variant="small">{notice}</AppText>
         </View>
-        <AppText variant="tiny" color={colors.subtle}>
-          {[foodQualityLabel(food), food.preparationState].filter(Boolean).join(" • ")}
-        </AppText>
-      </View>
-      <AppText variant="small" weight="600" style={styles.rowRight}>
-        {Math.round(nutrition.calories)} cals
-      </AppText>
-      <View style={styles.addDot}>
-        <Ionicons name="add" size={20} color={colors.onPrimary} />
-      </View>
-    </Pressable>
+      ) : null}
+
+      {trimmed.length === 0 ? (
+        <>
+          <View style={styles.chips}>
+            <Chip icon="flash" label="Quick add" onPress={() => openQuickAdd()} />
+            {featureFlags.barcode.enabled ? (
+              <Chip icon="barcode-outline" label="Barcode" onPress={() => navigation.navigate("AddMeal", { preferredMode: "barcode", mealType, date })} />
+            ) : null}
+            {featureFlags.mealPhoto.enabled ? (
+              <Chip icon="camera-outline" label="Photo" onPress={() => navigation.navigate("AddMeal", { preferredMode: "photo", mealType, date })} />
+            ) : null}
+          </View>
+
+          {usual.length > 0 ? (
+            <>
+              {usualList(`Your usual ${meals}`)}
+              <AppText variant="small" color={colors.muted}>
+                Tap + to log your usual portion. Tap the name to change it.
+              </AppText>
+            </>
+          ) : null}
+
+          {recent.length > 0 ? (
+            <Section title="Recent">
+              <Card style={styles.list}>
+                {recent.map((portion, index) => (
+                  <PortionRow key={portion.food.id} portion={portion} divider={index > 0} onOpen={() => openFood(portion.food, portion)} />
+                ))}
+              </Card>
+            </Section>
+          ) : null}
+
+          {usualFoods.isLoading ? (
+            <View style={styles.centered}>
+              <ActivityIndicator color={colors.primary} />
+            </View>
+          ) : usual.length === 0 && recent.length === 0 ? (
+            <Card style={styles.hint}>
+              <AppText weight="700">Search for what you ate</AppText>
+              <AppText variant="small" color={colors.muted}>
+                After a few days, your usual {meals} show here. One tap on + logs your normal portion.
+              </AppText>
+            </Card>
+          ) : null}
+        </>
+      ) : null}
+
+      {trimmed.length === 1 ? (
+        <AppText variant="small" color={colors.muted}>Type at least 2 letters to search.</AppText>
+      ) : null}
+
+      {search.status === "down" ? (
+        <>
+          <Card style={styles.deadEnd}>
+            <IconCircle icon="cloud-offline-outline" />
+            <AppText weight="700" style={styles.center}>Food search is taking a break</AppText>
+            <AppText variant="small" color={colors.muted} style={styles.center}>
+              The food database isn't answering right now. Your usual foods still work.
+            </AppText>
+          </Card>
+          {search.foods.length > 0 ? <ResultList title="Saved foods that match" foods={search.foods} onOpen={openFood} /> : null}
+          {usual.length > 0 ? usualList(`Still available · your usual ${meals}`) : null}
+          <Button label="Try search again" icon="refresh" variant="secondary" onPress={() => setAttempt((value) => value + 1)} />
+        </>
+      ) : null}
+
+      {search.status === "done" && search.foods.length > 0 ? (
+        <ResultList title="Results" foods={search.foods} onOpen={openFood} />
+      ) : null}
+
+      {search.status === "done" && search.foods.length === 0 ? (
+        <>
+          <View style={styles.noMatch}>
+            <IconCircle icon="search" />
+            <AppText variant="h1" style={styles.center}>No match for “{trimmed}”</AppText>
+            <AppText color={colors.muted} style={styles.center}>It's not in the food database yet.</AppText>
+          </View>
+          <PressableScale accessibilityRole="button" accessibilityLabel="Quick add calories" onPress={() => openQuickAdd(trimmed)} pressedScale={0.98}>
+            <Card style={styles.action}>
+              <View style={styles.actionIcon}>
+                <Ionicons name="flash" size={20} color={colors.primaryDeep} />
+              </View>
+              <View style={styles.flex}>
+                <AppText weight="700">Quick add calories</AppText>
+                <AppText variant="small" color={colors.muted}>Just a number. Marked as an estimate.</AppText>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
+            </Card>
+          </PressableScale>
+          <Card style={styles.hint}>
+            <EstimateBadge />
+            <AppText variant="small" color={colors.muted}>
+              Estimates stay labeled so they never mix with verified numbers.
+            </AppText>
+          </Card>
+        </>
+      ) : null}
+    </Screen>
   );
 }
 
-function CaptureChip({
-  icon,
-  label,
-  previewLabel,
-  onPress
-}: {
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  previewLabel?: string;
-  onPress: () => void;
-}) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.chip, { opacity: pressed ? 0.8 : 1 }]}>
-      <Ionicons name={icon} size={30} color={colors.ink} />
-      <AppText variant="small" weight="600">
-        {label}
-      </AppText>
-      {previewLabel ? <AppText variant="tiny">{previewLabel}</AppText> : null}
-    </Pressable>
-  );
-}
-
-function EmptyState({ query, tab, searching, failed }: { query: string; tab: Tab; searching: boolean; failed: boolean }) {
-  if (searching) {
-    return (
-      <View style={styles.empty}>
-        <ActivityIndicator color={colors.primary} />
-        <AppText color={colors.muted}>Searching food databases…</AppText>
+    <View style={styles.section}>
+      <View style={styles.sectionTitle}>
+        <Overline>{title}</Overline>
       </View>
-    );
-  }
-
-  if (failed) {
-    return (
-      <View style={styles.empty}>
-        <Ionicons name="cloud-offline-outline" size={34} color={colors.warning} />
-        <AppText color={colors.muted}>Food search is unavailable. Try again.</AppText>
-      </View>
-    );
-  }
-
-  const message = query.trim().length === 1
-    ? "Type at least 2 characters to search."
-    : query.trim()
-    ? `No match for "${query.trim()}".`
-    : tab === "recent"
-      ? "Foods you log will show up here for one-tap re-logging."
-      : tab === "frequent"
-        ? "Log a few foods and your most-used ones will collect here."
-        : "Search for a food to get started.";
-
-  return (
-    <View style={styles.empty}>
-      <Ionicons name="nutrition-outline" size={34} color={colors.subtle} />
-      <AppText color={colors.muted} style={styles.emptyText}>
-        {message}
-      </AppText>
+      {children}
     </View>
   );
 }
 
-function providerLabel(provider: string): string {
-  if (provider === "usda" || provider === "openfoodfacts" || provider === "fatsecret") {
-    return sourceLabels[provider];
-  }
-  return provider;
+function PortionList({
+  title,
+  portions,
+  savingFoodId,
+  onOpen,
+  onAdd,
+  meal
+}: {
+  title: string;
+  portions: FoodPortion[];
+  savingFoodId: string | undefined;
+  onOpen: (portion: FoodPortion) => void;
+  onAdd: (portion: FoodPortion) => void;
+  meal: string;
+}) {
+  return (
+    <Section title={title}>
+      <Card style={styles.list}>
+        {portions.map((portion, index) => (
+          <PortionRow
+            key={portion.food.id}
+            portion={portion}
+            divider={index > 0}
+            onOpen={() => onOpen(portion)}
+            add={{
+              label: `Add ${portion.food.name}, ${portionLine(portion)}, to ${meal}`,
+              saving: savingFoodId === portion.food.id,
+              onPress: () => onAdd(portion)
+            }}
+          />
+        ))}
+      </Card>
+    </Section>
+  );
 }
 
-function mealName(mealType: MealType) {
-  return mealType === "snack" ? "Snacks" : `${mealType.slice(0, 1).toUpperCase()}${mealType.slice(1)}`;
+function PortionRow({
+  portion,
+  divider,
+  onOpen,
+  add
+}: {
+  portion: FoodPortion;
+  divider: boolean;
+  onOpen: () => void;
+  add?: { label: string; saving: boolean; onPress: () => void };
+}) {
+  return (
+    <View style={[styles.row, divider ? styles.rowDivider : null]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${portion.food.name}, ${portionLine(portion)}`} onPress={onOpen} style={styles.rowCopy}>
+        <AppText weight="700" numberOfLines={1}>{portion.food.name}</AppText>
+        <View style={styles.rowMeta}>
+          <AppText variant="small" color={colors.muted} numberOfLines={1} style={styles.shrink}>
+            {portionLine(portion)}
+          </AppText>
+          <SourceBadge food={portion.food} />
+        </View>
+      </Pressable>
+      {add ? (
+        <PressableScale accessibilityRole="button" accessibilityLabel={add.label} disabled={add.saving} onPress={add.onPress} style={styles.plus} pressedScale={0.88}>
+          <GradientFill gradient={gradients.action} fill />
+          {add.saving ? <ActivityIndicator color={colors.onPrimary} size="small" /> : <Ionicons name="add" size={22} color={colors.onPrimary} />}
+        </PressableScale>
+      ) : null}
+    </View>
+  );
 }
 
-function mealLabel(mealType: MealType) {
-  if (mealType === "snack") return "Add to Snacks";
-  return `Add to ${mealType.slice(0, 1).toUpperCase()}${mealType.slice(1)}`;
+function ResultList({ title, foods, onOpen }: { title: string; foods: DatabaseFood[]; onOpen: (food: DatabaseFood) => void }) {
+  return (
+    <Section title={title}>
+      <Card style={styles.list}>
+        {foods.map((food, index) => {
+          const serving = food.servings[0];
+          const line = `${serving.label} · ${Math.round(previewNutrition(food, serving.id, 1).calories)} kcal`;
+          return (
+            <Pressable
+              key={food.id}
+              accessibilityRole="button"
+              accessibilityLabel={`${food.name}, ${line}`}
+              onPress={() => onOpen(food)}
+              style={({ pressed }) => [styles.row, index > 0 ? styles.rowDivider : null, pressed ? styles.pressed : null]}
+            >
+              <View style={styles.rowCopy}>
+                <AppText weight="700" numberOfLines={2}>{food.name}</AppText>
+                <View style={styles.rowMeta}>
+                  <AppText variant="small" color={colors.muted} numberOfLines={1} style={styles.shrink}>
+                    {food.brand ? `${line} · ${food.brand}` : line}
+                  </AppText>
+                  <SourceBadge food={food} />
+                </View>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
+            </Pressable>
+          );
+        })}
+      </Card>
+    </Section>
+  );
+}
+
+function Chip({ icon, label, onPress }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void }) {
+  return (
+    <PressableScale accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.chip} pressedScale={0.96}>
+      <Ionicons name={icon} size={18} color={colors.ink} />
+      <AppText weight="600">{label}</AppText>
+    </PressableScale>
+  );
+}
+
+function IconCircle({ icon }: { icon: keyof typeof Ionicons.glyphMap }) {
+  return (
+    <View style={styles.iconCircle}>
+      <Ionicons name={icon} size={28} color={colors.muted} />
+    </View>
+  );
+}
+
+/** "150 g · 248 kcal" */
+function portionLine(portion: FoodPortion): string {
+  return `${formatAmount(portion.quantity, portion.servingLabel)} · ${Math.round(portion.calories)} kcal`;
 }
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: colors.background
-  },
-  column: {
-    flex: 1,
-    width: "100%",
-    maxWidth: layout.maxContentWidth,
-    alignSelf: "center"
-  },
-  header: {
-    minHeight: 56,
-    paddingHorizontal: spacing.lg,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md
-  },
-  headerSide: {
-    width: 72
-  },
-  closeButton: {
-    width: 40,
-    height: 40,
-    justifyContent: "center"
-  },
-  headerTitle: {
-    flex: 1,
-    textAlign: "center"
-  },
+  screen: { gap: spacing.lg },
+  flex: { flex: 1, minWidth: 0 },
+  shrink: { flexShrink: 1 },
+  center: { textAlign: "center" },
+  centered: { alignItems: "center", padding: spacing.xl },
   searchRow: {
-    marginHorizontal: spacing.lg,
     minHeight: 48,
     borderRadius: radius.pill,
     paddingHorizontal: spacing.lg,
     backgroundColor: colors.surface,
     borderWidth: 1.5,
-    borderColor: colors.borderStrong,
+    borderColor: colors.border,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm
   },
-  searchRowFocused: {
-    borderColor: colors.primary
-  },
+  searchRowFocused: { borderColor: colors.primary },
   searchInput: {
     flex: 1,
     minWidth: 0,
@@ -435,110 +450,45 @@ const styles = StyleSheet.create({
     fontSize: 16,
     paddingVertical: spacing.sm
   },
-  captureRow: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.md
-  },
+  notice: { padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceRaised },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   chip: {
-    flexGrow: 1,
-    minWidth: "45%",
-    minHeight: 100,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surface,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.sm,
-    ...elevation.card
-  },
-  scopeRow: {
-    paddingLeft: spacing.lg,
-    paddingTop: spacing.md
-  },
-  tabRow: {
+    minHeight: 40,
+    borderRadius: radius.chip,
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
-    gap: spacing.xs
-  },
-  errorBar: {
-    marginTop: spacing.md,
-    marginHorizontal: spacing.lg,
-    padding: spacing.sm + 2,
-    borderRadius: radius.md,
-    backgroundColor: colors.warningSoft,
+    backgroundColor: colors.surfaceRaised,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm
   },
-  errorText: {
-    flex: 1
-  },
-  list: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.xxl,
-    flexGrow: 1
-  },
-  listTitle: {
-    marginBottom: spacing.md
-  },
-  separator: {
-    height: spacing.sm
-  },
-  row: {
-    minHeight: 64,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.md,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    backgroundColor: colors.surface,
-    ...elevation.card
-  },
-  rowPressed: {
-    backgroundColor: colors.surfaceMuted
-  },
-  addDot: {
-    width: 28,
-    height: 28,
-    borderRadius: radius.pill,
+  section: { gap: spacing.sm },
+  sectionTitle: { paddingHorizontal: spacing.xs },
+  list: { paddingVertical: 0 },
+  row: { minHeight: 68, paddingVertical: spacing.md, flexDirection: "row", alignItems: "center", gap: spacing.md },
+  rowDivider: { borderTopWidth: 1, borderTopColor: colors.border },
+  rowCopy: { flex: 1, minWidth: 0, gap: 4 },
+  rowMeta: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  pressed: { opacity: 0.6 },
+  plus: { width: 36, height: 36, borderRadius: 18, overflow: "hidden", alignItems: "center", justifyContent: "center" },
+  hint: { gap: spacing.sm },
+  deadEnd: { alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xl },
+  noMatch: { alignItems: "center", gap: spacing.sm, paddingVertical: spacing.lg },
+  iconCircle: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.primary
+    backgroundColor: colors.surfaceRaised,
+    marginBottom: spacing.sm
   },
-  rowCopy: {
-    flex: 1,
-    gap: 2
-  },
-  rowMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm
-  },
-  rowServing: {
-    flexShrink: 1
-  },
-  sourceTag: {
-    borderRadius: 4,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    backgroundColor: colors.surfaceRaised
-  },
-  rowRight: {
-    minWidth: 56,
-    textAlign: "right"
-  },
-  empty: {
-    flex: 1,
+  action: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  actionIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
-    gap: spacing.md,
-    padding: spacing.xl
-  },
-  emptyText: {
-    textAlign: "center"
+    backgroundColor: colors.primarySoft
   }
 });
