@@ -2,7 +2,7 @@ import {
   OfflineCreate,
   useOfflineStore
 } from "@/store/useOfflineStore";
-import { DiaryDay } from "@/repositories/diaryRepository";
+import { DiaryDay, diaryRepository } from "@/repositories/diaryRepository";
 import { act, render } from "@testing-library/react-native";
 import React from "react";
 import { Text } from "react-native";
@@ -72,6 +72,25 @@ describe("useOfflineStore", () => {
     expect(send.mock.calls[1]?.[0].input.clientId).toBe(second.clientId);
     expect(useOfflineStore.getState().createsByUser[userA]).toEqual([]);
     expect(useOfflineStore.getState().getCachedDay(userA, "2026-09-08")).toEqual(emptyDay("2026-09-08"));
+  });
+
+  it("sends a queued quick add to the quick add route and a queued food to the entries route", async () => {
+    const quickAddInput = { calories: 400, mealType: "snack" as const, consumedAt: "2026-09-08T04:00:00.000Z" };
+    const quickAdd = useOfflineStore.getState().enqueueQuickAdd(userA, "2026-09-08", quickAddInput);
+    const food = useOfflineStore.getState().enqueueCreate(userA, "2026-09-08", createInput, { name: "Rice", calories: 205 });
+    const sendQuickAdd = jest.spyOn(diaryRepository, "createQuickAdd").mockResolvedValue(emptyDay("2026-09-08"));
+    const sendFood = jest.spyOn(diaryRepository, "createEntry").mockResolvedValue(emptyDay("2026-09-08"));
+
+    await useOfflineStore.getState().flushCreates(userA);
+
+    expect(sendQuickAdd).toHaveBeenCalledTimes(1);
+    expect(sendQuickAdd).toHaveBeenCalledWith("2026-09-08", { ...quickAddInput, clientId: quickAdd.clientId });
+    expect(sendFood).toHaveBeenCalledTimes(1);
+    expect(sendFood).toHaveBeenCalledWith("2026-09-08", { ...createInput, clientId: food.clientId });
+    expect(food.preview).toEqual({ name: "Rice", calories: 205 });
+    expect(useOfflineStore.getState().createsByUser[userA]).toEqual([]);
+    sendQuickAdd.mockRestore();
+    sendFood.mockRestore();
   });
 
   it("keeps a failed create and does not send later creates out of order", async () => {

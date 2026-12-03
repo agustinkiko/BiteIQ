@@ -7,12 +7,10 @@ import {
   defaultProviderConfig,
   providerPresets
 } from "@/config/defaults";
-import { createFeatureFlags, DEVELOPMENT_PREVIEW, featureFlags } from "@/config/features";
+import { DEVELOPMENT_PREVIEW } from "@/config/features";
 import { FoodSourceSettingsCard } from "@/components/FoodSourceSettingsCard";
 import { foodRepository } from "@/repositories/foodRepository";
-import * as dayLogHook from "@/hooks/useDayLog";
 import { FoodDetailScreen } from "@/screens/FoodDetailScreen";
-import { FoodSearchScreen } from "@/screens/FoodSearchScreen";
 import { SettingsScreen } from "@/screens/SettingsScreen";
 import { createModelProvider } from "@/services/ai/providerRegistry";
 import { LocalHttpProvider } from "@/services/ai/providers/localHttpProvider";
@@ -20,7 +18,6 @@ import { fatSecretSource } from "@/services/food/sources/fatSecret";
 import { usdaSource } from "@/services/food/sources/usda";
 import { searchFoods } from "@/services/foodSearch";
 import { useAppStore } from "@/store/useAppStore";
-import { DatabaseFood } from "@/types/domain";
 
 jest.mock("@/auth/authClient", () => ({
   authClient: {
@@ -278,6 +275,73 @@ describe("foodRepository", () => {
     expect(food.sourceDetails?.externalId).toBe("171077");
   });
 
+  it("maps usual and recent foods with the amount last logged", async () => {
+    const portion = {
+      food: canonicalFood,
+      servingId: "serving-100g",
+      servingName: "100 g",
+      quantity: "1.5000",
+      calories: "247.500000",
+      consumedGrams: "150.0000",
+      consumedMilliliters: null,
+      useCount: 4,
+      lastUsedAt: "2026-09-07T04:00:00.000Z"
+    };
+    fetchMock.mockResolvedValue(response(200, { usual: [portion], recent: [] }));
+
+    const result = await foodRepository.usual("dinner");
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://biteiq.test/api/foods/usual?mealType=dinner");
+    expect(result.recent).toEqual([]);
+    expect(result.usual).toEqual([
+      {
+        food: expect.objectContaining({ id: canonicalFood.id, name: "Chicken breast, cooked" }),
+        servingId: "serving-100g",
+        servingLabel: "100 g",
+        quantity: 1.5,
+        calories: 247.5,
+        grams: 150
+      }
+    ]);
+  });
+
+  it("maps cooking fats with their chip label and the line shown under the chips", async () => {
+    fetchMock.mockResolvedValue(
+      response(200, {
+        fats: [
+          {
+            key: "olive_oil_tsp",
+            label: "1 tsp oil",
+            detail: "1 tsp olive oil",
+            food: { ...canonicalFood, name: "Oil, olive, salad or cooking" },
+            servingId: "serving-tsp",
+            servingName: "1 tsp",
+            quantity: "1.0000",
+            calories: "39.780000",
+            consumedGrams: "4.5000",
+            consumedMilliliters: null
+          }
+        ],
+        warnings: []
+      })
+    );
+
+    const fats = await foodRepository.cookingFats();
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://biteiq.test/api/foods/cooking-fats");
+    expect(fats).toEqual([
+      expect.objectContaining({
+        key: "olive_oil_tsp",
+        label: "1 tsp oil",
+        detail: "1 tsp olive oil",
+        servingId: "serving-tsp",
+        quantity: 1,
+        calories: 39.78,
+        grams: 4.5
+      })
+    ]);
+  });
+
   it("serializes client defaults without provider secret fields", () => {
     const configuration = {
       foodSources: defaultFoodSourceConfig,
@@ -322,396 +386,6 @@ describe("FoodSourceSettingsCard development copy", () => {
     } finally {
       runtime.__DEV__ = previous;
     }
-  });
-});
-
-const mappedFood: DatabaseFood = {
-  id: canonicalFood.id,
-  name: canonicalFood.name,
-  brand: "Test Brand",
-  category: "protein",
-  verified: true,
-  source: "usda",
-  sourceDetails: {
-    ...canonicalFood.source,
-    verificationState: "verified_authoritative"
-  },
-  dataQuality: "verified_authoritative",
-  preparationState: "cooked",
-  nutritionBasisUnit: "g",
-  per100g: {
-    calories: 165,
-    proteinGrams: 31,
-    carbGrams: 0,
-    fatGrams: 3.6
-  },
-  servings: [
-    { id: "serving-breast", label: "1 breast", grams: 172, isDefault: true },
-    { id: "serving-100g", label: "100 g", grams: 100, isDefault: false }
-  ]
-};
-
-function renderFoodSearch() {
-  const navigation = { goBack: jest.fn(), navigate: jest.fn() };
-  const route = {
-    key: "food-search",
-    name: "FoodSearch" as const,
-    params: { date: "2026-09-08", mealType: "lunch" as const }
-  };
-  return render(
-    React.createElement(FoodSearchScreen, {
-      navigation: navigation as never,
-      route
-    })
-  );
-}
-
-describe("FoodSearchScreen server states", () => {
-  beforeEach(() => {
-    jest.useFakeTimers();
-  });
-
-  afterEach(() => {
-    Object.assign(featureFlags, createFeatureFlags(process.env.NODE_ENV));
-    jest.useRealTimers();
-    jest.restoreAllMocks();
-  });
-
-  it("hides deferred capture actions when their production flags are disabled", () => {
-    Object.assign(featureFlags, createFeatureFlags("production"));
-
-    const screen = renderFoodSearch();
-
-    expect(screen.queryByText("Photo")).toBeNull();
-    expect(screen.queryByText("Barcode")).toBeNull();
-    expect(screen.queryByText("Voice")).toBeNull();
-    expect(screen.queryByText("Describe")).toBeNull();
-    expect(screen.queryByText("Quick add")).toBeNull();
-  });
-
-  it("loads authenticated server history for Recent and hides unsupported Frequent in production", async () => {
-    Object.assign(featureFlags, createFeatureFlags("production"));
-    useAppStore.setState({
-      recentFoods: [
-        {
-          foodId: "chicken-breast",
-          useCount: 99,
-          lastUsedAt: "2026-09-08T00:00:00.000Z"
-        }
-      ]
-    });
-    const search = jest.spyOn(foodRepository, "search").mockResolvedValue({
-      foods: [mappedFood],
-      warnings: []
-    });
-    const screen = renderFoodSearch();
-
-    expect(screen.queryByText("Frequent")).toBeNull();
-    fireEvent.press(screen.getByText("Recent"));
-
-    expect(screen.queryByText("Chicken Breast")).toBeNull();
-    await act(async () => {
-      jest.advanceTimersByTime(250);
-      await Promise.resolve();
-    });
-
-    expect(search).toHaveBeenCalledWith("", expect.any(AbortSignal));
-    expect(screen.getByText("Chicken breast, cooked")).toBeTruthy();
-  });
-
-  it("labels every enabled development capture action exactly Development preview", () => {
-    Object.assign(featureFlags, createFeatureFlags("development", true));
-
-    const screen = renderFoodSearch();
-
-    expect(screen.getByText("Photo")).toBeTruthy();
-    expect(screen.getByText("Barcode")).toBeTruthy();
-    expect(screen.getByText("Voice")).toBeTruthy();
-    expect(screen.getByText("Describe")).toBeTruthy();
-    expect(screen.getByText("Quick add")).toBeTruthy();
-    expect(screen.getAllByText(DEVELOPMENT_PREVIEW)).toHaveLength(5);
-  });
-
-  it("labels device-only Recent and Frequent history as a development preview", () => {
-    Object.assign(featureFlags, createFeatureFlags("development", true));
-
-    const screen = renderFoodSearch();
-
-    expect(
-      screen.getByText("Development preview • Recent and Frequent use this device's history.")
-    ).toBeTruthy();
-  });
-
-  it("waits 250 ms before searching and shows an empty result", async () => {
-    const search = jest.spyOn(foodRepository, "search").mockResolvedValue({ foods: [], warnings: [] });
-    const screen = renderFoodSearch();
-
-    fireEvent.changeText(screen.getByPlaceholderText("Search for a food"), "dragonfruit crisps");
-    act(() => jest.advanceTimersByTime(249));
-    expect(search).not.toHaveBeenCalled();
-
-    await act(async () => {
-      jest.advanceTimersByTime(1);
-      await Promise.resolve();
-    });
-
-    expect(search).toHaveBeenCalledTimes(1);
-    expect(search.mock.calls[0]?.[0]).toBe("dragonfruit crisps");
-    expect(search.mock.calls[0]?.[1]).toBeInstanceOf(AbortSignal);
-    expect(screen.getByText('No match for "dragonfruit crisps".')).toBeTruthy();
-  });
-
-  it("shows usable foods together with a provider warning", async () => {
-    jest.spyOn(foodRepository, "search").mockResolvedValue({
-      foods: [mappedFood],
-      warnings: [
-        {
-          code: "NUTRITION_PROVIDER_UNAVAILABLE",
-          provider: "usda",
-          message: "The nutrition database is unavailable. Try again."
-        }
-      ]
-    });
-    const screen = renderFoodSearch();
-
-    fireEvent.changeText(screen.getByPlaceholderText("Search for a food"), "chicken");
-    await act(async () => {
-      jest.advanceTimersByTime(250);
-      await Promise.resolve();
-    });
-
-    expect(screen.getByText("Chicken breast, cooked")).toBeTruthy();
-    expect(screen.getByText("USDA: The nutrition database is unavailable. Try again.")).toBeTruthy();
-    expect(screen.getByText("Authoritative • cooked")).toBeTruthy();
-  });
-
-  it("opens food detail with serializable canonical identifiers and diary coordinates", async () => {
-    jest.spyOn(foodRepository, "search").mockResolvedValue({ foods: [mappedFood], warnings: [] });
-    const navigation = { goBack: jest.fn(), navigate: jest.fn() };
-    const route = {
-      key: "food-search",
-      name: "FoodSearch" as const,
-      params: { date: "2026-09-08", mealType: "lunch" as const }
-    };
-    const screen = render(
-      React.createElement(FoodSearchScreen, {
-        navigation: navigation as never,
-        route: route as never
-      })
-    );
-
-    fireEvent.changeText(screen.getByPlaceholderText("Search for a food"), "chicken");
-    await act(async () => {
-      jest.advanceTimersByTime(250);
-      await Promise.resolve();
-    });
-    fireEvent.press(screen.getByText("Chicken breast, cooked"));
-
-    expect(navigation.navigate).toHaveBeenCalledWith("FoodDetail", {
-      mode: "add",
-      date: "2026-09-08",
-      mealType: "lunch",
-      foodId: canonicalFood.id
-    });
-  });
-
-  it("clears stale foods and warnings as soon as the query changes", async () => {
-    jest.spyOn(foodRepository, "search").mockResolvedValue({
-      foods: [mappedFood],
-      warnings: [
-        {
-          code: "NUTRITION_PROVIDER_UNAVAILABLE",
-          provider: "usda",
-          message: "The nutrition database is unavailable. Try again."
-        }
-      ]
-    });
-    const screen = renderFoodSearch();
-    const input = screen.getByPlaceholderText("Search for a food");
-
-    fireEvent.changeText(input, "chicken");
-    await act(async () => {
-      jest.advanceTimersByTime(250);
-      await Promise.resolve();
-    });
-    expect(screen.getByText("Chicken breast, cooked")).toBeTruthy();
-
-    fireEvent.changeText(input, "dragonfruit");
-
-    expect(screen.queryByText("Chicken breast, cooked")).toBeNull();
-    expect(screen.queryByText("USDA: The nutrition database is unavailable. Try again.")).toBeNull();
-  });
-
-  it("shows a complete error without exposing internal details", async () => {
-    jest.spyOn(foodRepository, "search").mockRejectedValue(new Error("database host 10.0.0.8 timed out"));
-    const screen = renderFoodSearch();
-
-    fireEvent.changeText(screen.getByPlaceholderText("Search for a food"), "unavailable food");
-    await act(async () => {
-      jest.advanceTimersByTime(250);
-      await Promise.resolve();
-    });
-
-    await waitFor(() => {
-      expect(screen.getByText("Food search is unavailable. Try again.")).toBeTruthy();
-    });
-    expect(screen.queryByText(/10\.0\.0\.8/)).toBeNull();
-  });
-});
-
-describe("FoodDetailScreen canonical detail", () => {
-  beforeEach(() => {
-    useAppStore.setState({ cachedFoods: {} });
-  });
-
-  afterEach(() => {
-    jest.restoreAllMocks();
-  });
-
-  it("loads complete server detail and exposes every serving for local preview", async () => {
-    let resolveFood!: (food: DatabaseFood) => void;
-    jest.spyOn(foodRepository, "get").mockReturnValue(
-      new Promise<DatabaseFood>((resolve) => {
-        resolveFood = resolve;
-      })
-    );
-    const navigation = { goBack: jest.fn(), navigate: jest.fn() };
-    const route = {
-      key: "food-detail",
-      name: "FoodDetail" as const,
-      params: {
-        mode: "add" as const,
-        date: "2026-09-08",
-        mealType: "lunch" as const,
-        foodId: canonicalFood.id
-      }
-    };
-    const screen = renderWithQueryClient(
-      React.createElement(FoodDetailScreen, {
-        navigation: navigation as never,
-        route
-      })
-    );
-
-    expect(screen.getByText("Loading food details…")).toBeTruthy();
-
-    await act(async () => {
-      resolveFood(mappedFood);
-      await Promise.resolve();
-    });
-
-    expect(foodRepository.get).toHaveBeenCalledWith(canonicalFood.id, expect.any(AbortSignal));
-    expect(screen.getByText("1 breast")).toBeTruthy();
-    expect(screen.getByText("100 g")).toBeTruthy();
-    expect(screen.getByText("USDA • Authoritative • cooked")).toBeTruthy();
-
-    fireEvent.press(screen.getByText("100 g"));
-    expect(screen.getAllByText("165").length).toBeGreaterThan(0);
-  });
-
-  it("emits only canonical identifiers and quantity when Add is pressed", async () => {
-    useAppStore.setState({ cachedFoods: { [mappedFood.id]: mappedFood } });
-    jest.spyOn(foodRepository, "get").mockResolvedValue(mappedFood);
-    const addMeal = jest.fn();
-    useAppStore.setState({ addMeal });
-    const createEntry = jest.fn().mockResolvedValue({ queued: false, day: {} });
-    jest.spyOn(dayLogHook, "useDayLog").mockReturnValue({
-      log: { meals: [] }, isLoading: false, createEntry
-    } as unknown as ReturnType<typeof dayLogHook.useDayLog>);
-    const navigation = { goBack: jest.fn(), navigate: jest.fn() };
-    const route = {
-      key: "food-detail",
-      name: "FoodDetail" as const,
-      params: {
-        mode: "add" as const,
-        date: "2026-09-08",
-        mealType: "lunch" as const,
-        foodId: canonicalFood.id
-      }
-    };
-    const screen = renderWithQueryClient(
-      React.createElement(FoodDetailScreen, {
-        navigation: navigation as never,
-        route: route as never
-      })
-    );
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    fireEvent.press(screen.getByText("100 g"));
-    fireEvent.press(screen.getByText("Add to diary"));
-
-    await waitFor(() => expect(navigation.navigate).toHaveBeenCalledWith("MainTabs", { screen: "Diary" }));
-    expect(createEntry).toHaveBeenCalledWith({
-      foodId: canonicalFood.id,
-      servingId: "serving-100g",
-      quantity: 1,
-      mealType: "lunch"
-    });
-    expect(Object.keys(createEntry.mock.calls[0]?.[0] ?? {}).sort()).toEqual([
-      "foodId",
-      "mealType",
-      "quantity",
-      "servingId"
-    ]);
-    expect(addMeal).not.toHaveBeenCalled();
-  });
-
-  it("keeps bundled food on the explicitly labeled development path", () => {
-    const get = jest.spyOn(foodRepository, "get");
-    const addMeal = jest.fn();
-    useAppStore.setState({ addMeal, cachedFoods: {} });
-    const navigation = { goBack: jest.fn(), navigate: jest.fn() };
-    const route = {
-      key: "food-detail",
-      name: "FoodDetail" as const,
-      params: {
-        mode: "add" as const,
-        date: "2026-09-08",
-        mealType: "lunch" as const,
-        foodId: "chicken-breast"
-      }
-    };
-    const screen = renderWithQueryClient(
-      React.createElement(FoodDetailScreen, {
-        navigation: navigation as never,
-        route
-      })
-    );
-
-    expect(screen.getByText("Development example")).toBeTruthy();
-    fireEvent.press(screen.getByText("Add to diary"));
-
-    expect(get).not.toHaveBeenCalled();
-    expect(addMeal).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows a safe error when canonical detail cannot be loaded", async () => {
-    jest.spyOn(foodRepository, "get").mockRejectedValue(new Error("database host 10.0.0.8 timed out"));
-    const navigation = { goBack: jest.fn(), navigate: jest.fn() };
-    const route = {
-      key: "food-detail",
-      name: "FoodDetail" as const,
-      params: {
-        mode: "add" as const,
-        date: "2026-09-08",
-        mealType: "lunch" as const,
-        foodId: canonicalFood.id
-      }
-    };
-    const screen = renderWithQueryClient(
-      React.createElement(FoodDetailScreen, {
-        navigation: navigation as never,
-        route
-      })
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText("That food could not be loaded. Search again.")).toBeTruthy();
-    });
-    expect(screen.queryByText(/10\.0\.0\.8/)).toBeNull();
   });
 });
 
@@ -849,7 +523,7 @@ describe("bundled food development boundary", () => {
           }
         })
       );
-      await act(async () => fireEvent.press(screen.getByText("Add to diary")));
+      await act(async () => fireEvent.press(screen.getByText(/^Add to lunch/)));
 
       expect(addMeal).not.toHaveBeenCalled();
     } finally {

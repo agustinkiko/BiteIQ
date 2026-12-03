@@ -207,6 +207,58 @@ describe("diaryRepository", () => {
     });
     await expect(diaryRepository.deleteEntry(diary.entries[0].id)).resolves.toBeNull();
   });
+
+  it("posts a quick add with only the fields the person filled in", async () => {
+    fetchMock.mockResolvedValue(response(200, { diary }));
+
+    await diaryRepository.createQuickAdd("2026-09-08", {
+      clientId: "22222222-2222-4222-8222-222222222222",
+      calories: 350,
+      proteinGrams: 12,
+      mealType: "snack",
+      consumedAt: "2026-09-08T04:00:00.000Z"
+    });
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://biteiq.test/api/diary/2026-09-08/quick-add");
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("POST");
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      clientId: "22222222-2222-4222-8222-222222222222",
+      calories: 350,
+      proteinGrams: 12,
+      mealType: "snack",
+      consumedAt: "2026-09-08T04:00:00.000Z"
+    });
+  });
+
+  it("copies one meal from another day and returns how many entries were added", async () => {
+    fetchMock.mockResolvedValue(response(200, { diary, copied: 2 }));
+
+    const result = await diaryRepository.copyDay("2026-09-08", {
+      clientId: "22222222-2222-4222-8222-222222222222",
+      fromDate: "2026-09-07",
+      mealType: "dinner",
+      consumedAt: "2026-09-08T04:00:00.000Z"
+    });
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://biteiq.test/api/diary/2026-09-08/copy");
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      clientId: "22222222-2222-4222-8222-222222222222",
+      fromDate: "2026-09-07",
+      mealType: "dinner",
+      consumedAt: "2026-09-08T04:00:00.000Z"
+    });
+    expect(result).toEqual({ diary, copied: 2 });
+  });
+
+  it("reads the previous meals for a date", async () => {
+    const meals = [
+      { mealType: "dinner", localDate: "2026-09-07", entryCount: 2, calorieTotal: "640.000000", names: ["Rice", "Adobo"] }
+    ];
+    fetchMock.mockResolvedValue(response(200, { meals }));
+
+    await expect(diaryRepository.previousMeals("2026-09-08")).resolves.toEqual(meals);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://biteiq.test/api/diary/2026-09-08/previous-meals");
+  });
 });
 
 describe("useServerDayLog", () => {
@@ -314,7 +366,7 @@ describe("useServerDayLog", () => {
     act(() => {
       create = hook.result.current.createEntry({
         foodId: diary.entries[0].foodId!,
-        servingId: diary.entries[0].servingSnapshot.id,
+        servingId: diary.entries[0].servingSnapshot!.id,
         quantity: 1,
         mealType: "lunch"
       });
@@ -349,7 +401,7 @@ describe("useServerDayLog", () => {
 
     const create = hook.result.current.createEntry({
       foodId: diary.entries[0].foodId!,
-      servingId: diary.entries[0].servingSnapshot.id,
+      servingId: diary.entries[0].servingSnapshot!.id,
       quantity: 1,
       mealType: "lunch"
     });
@@ -389,7 +441,7 @@ describe("useServerDayLog", () => {
     act(() => {
       update = hook.result.current.updateEntry(diary.entries[0].id, {
         foodId: diary.entries[0].foodId!,
-        servingId: diary.entries[0].servingSnapshot.id,
+        servingId: diary.entries[0].servingSnapshot!.id,
         quantity: 2,
         mealType: "dinner"
       });
@@ -455,7 +507,7 @@ describe("useServerDayLog", () => {
 
     const create = hook.result.current.createEntry({
       foodId: diary.entries[0].foodId!,
-      servingId: diary.entries[0].servingSnapshot.id,
+      servingId: diary.entries[0].servingSnapshot!.id,
       quantity: 1,
       mealType: "lunch"
     });
@@ -483,7 +535,7 @@ describe("useServerDayLog", () => {
     await act(async () => {
       await hook.result.current.createEntry({
         foodId: diary.entries[0].foodId!,
-        servingId: diary.entries[0].servingSnapshot.id,
+        servingId: diary.entries[0].servingSnapshot!.id,
         quantity: 1,
         mealType: "lunch"
       });
@@ -522,7 +574,7 @@ describe("useServerDayLog", () => {
     await expect(
       hook.result.current.updateEntry(diary.entries[0].id, {
         foodId: diary.entries[0].foodId!,
-        servingId: diary.entries[0].servingSnapshot.id,
+        servingId: diary.entries[0].servingSnapshot!.id,
         quantity: 2,
         mealType: "lunch"
       })
@@ -530,6 +582,109 @@ describe("useServerDayLog", () => {
     await expect(hook.result.current.deleteEntry(diary.entries[0].id)).rejects.toThrow(
       "Reconnect to edit or delete this entry."
     );
+  });
+
+  it("shows a food added offline in the log and totals until it syncs", async () => {
+    jest.spyOn(diaryRepository, "getDay").mockResolvedValue(diary);
+    jest.spyOn(diaryRepository, "createEntry").mockRejectedValue(new TypeError("Network request failed"));
+    const hook = renderHook(() => useServerDayLog("2026-09-08"), { wrapper });
+    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+    const selection = {
+      clientId: "99999999-9999-4999-8999-999999999999",
+      foodId: "44444444-4444-4444-8444-444444444444",
+      servingId: "55555555-5555-4555-8555-555555555555",
+      quantity: 1,
+      mealType: "dinner" as const
+    };
+    const preview = { name: "Jasmine rice", detail: "1 cup", calories: 205, proteinGrams: 4, carbGrams: 45, fatGrams: 0.5 };
+
+    await act(async () => {
+      await expect(hook.result.current.createEntry(selection, preview)).resolves.toEqual({ queued: true });
+      // A second tap with the same id must not queue the food twice.
+      await hook.result.current.createEntry(selection, preview);
+    });
+
+    expect(hook.result.current.pendingCount).toBe(1);
+    const waiting = hook.result.current.log.meals.filter((meal) => meal.pendingSync);
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0]).toMatchObject({ title: "Jasmine rice", mealType: "dinner" });
+    expect(waiting[0].entries[0].foodItem).toMatchObject({ name: "Jasmine rice", servingSize: "1 cup" });
+    // 247.5 kcal on the server plus 205 waiting on this device.
+    expect(hook.result.current.totals.calories).toBeCloseTo(452.5);
+    expect(hook.result.current.totals.carbGrams).toBeCloseTo(45);
+  });
+
+  it("queues a quick add offline and shows it as an estimate", async () => {
+    jest.spyOn(diaryRepository, "getDay").mockResolvedValue(diary);
+    jest.spyOn(diaryRepository, "createQuickAdd").mockRejectedValue(new TypeError("Network request failed"));
+    const hook = renderHook(() => useServerDayLog("2026-09-08"), { wrapper });
+    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+
+    await act(async () => {
+      await expect(
+        hook.result.current.createQuickAdd({ name: "Street food", calories: 400, mealType: "snack" })
+      ).resolves.toEqual({ queued: true });
+    });
+
+    const queued = useOfflineStore.getState().createsByUser[userId];
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({
+      kind: "quick_add",
+      date: "2026-09-08",
+      input: { name: "Street food", calories: 400, mealType: "snack", consumedAt: "2026-09-08T04:00:00.000Z" }
+    });
+    const waiting = hook.result.current.log.meals.find((meal) => meal.pendingSync);
+    expect(waiting).toMatchObject({ title: "Street food", capturedWith: "quick", mealType: "snack" });
+    expect(hook.result.current.totals.calories).toBeCloseTo(647.5);
+  });
+
+  it("maps a saved quick add to an estimate entry with no serving", async () => {
+    const quickAdd: DiaryDay = {
+      ...diary,
+      entries: [
+        {
+          ...diary.entries[0],
+          kind: "quick_add",
+          foodId: null,
+          foodNameSnapshot: "Street food",
+          servingSnapshot: null,
+          consumedGrams: null,
+          consumedMilliliters: null,
+          calorieSnapshot: "400.000000",
+          nutrientSnapshot: {}
+        }
+      ]
+    };
+    jest.spyOn(diaryRepository, "getDay").mockResolvedValue(quickAdd);
+    const hook = renderHook(() => useServerDayLog("2026-09-08"), { wrapper });
+    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+
+    const [meal] = hook.result.current.log.meals;
+    expect(meal.capturedWith).toBe("quick");
+    expect(meal.entries[0].foodItem).toMatchObject({ name: "Street food", servingSize: "Estimate", quantity: 1 });
+    expect(meal.entries[0].foodItem.nutrition.calories).toBe(400);
+    expect(meal.entries[0].foodItem.sourceFoodId).toBeUndefined();
+  });
+
+  it("copies another day onto this one and does not queue a copy offline", async () => {
+    const replacement = { ...diary, summary: { ...diary.summary, calorieTotal: "900.000000" } };
+    jest.spyOn(diaryRepository, "getDay").mockResolvedValue(diary);
+    const copy = jest
+      .spyOn(diaryRepository, "copyDay")
+      .mockResolvedValueOnce({ diary: replacement, copied: 3 })
+      .mockRejectedValueOnce(new TypeError("Network request failed"));
+    const hook = renderHook(() => useServerDayLog("2026-09-08"), { wrapper });
+    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+    const source = { clientId: "99999999-9999-4999-8999-999999999999", fromDate: "2026-09-07", mealType: "dinner" as const };
+
+    await act(async () => {
+      await expect(hook.result.current.copyFrom(source)).resolves.toBe(3);
+    });
+    expect(copy).toHaveBeenCalledWith("2026-09-08", { ...source, consumedAt: "2026-09-08T04:00:00.000Z" });
+    expect(queryClient.getQueryData(["diary", userId, "2026-09-08"])).toEqual(replacement);
+
+    await expect(hook.result.current.copyFrom(source)).rejects.toThrow("Reconnect to copy food from another day.");
+    expect(useOfflineStore.getState().createsByUser[userId] ?? []).toHaveLength(0);
   });
 });
 
@@ -560,7 +715,7 @@ describe("offline diary lifecycle", () => {
   it("retries queued creates in order when connectivity returns", async () => {
     const queued = useOfflineStore.getState().enqueueCreate(userA, "2026-09-08", {
       foodId: diary.entries[0].foodId!,
-      servingId: diary.entries[0].servingSnapshot.id,
+      servingId: diary.entries[0].servingSnapshot!.id,
       quantity: 1,
       mealType: "lunch",
       consumedAt: "2026-09-08T04:00:00.000Z"
@@ -661,8 +816,8 @@ describe("FoodDetailScreen server edit", () => {
     },
     servings: [
       {
-        id: diary.entries[0].servingSnapshot.id,
-        label: diary.entries[0].servingSnapshot.name,
+        id: diary.entries[0].servingSnapshot!.id,
+        label: diary.entries[0].servingSnapshot!.name,
         grams: 150,
         unit: "g",
         quantity: 150,
@@ -745,7 +900,7 @@ describe("FoodDetailScreen server edit", () => {
     );
 
     await waitFor(() => expect(screen.getByText("Save changes")).toBeTruthy());
-    fireEvent.press(screen.getByText("2"));
+    fireEvent.changeText(screen.getByLabelText("Amount"), "300");
     fireEvent.press(screen.getByText("Dinner"));
     fireEvent.press(screen.getByText("Save changes"));
 
@@ -754,7 +909,7 @@ describe("FoodDetailScreen server edit", () => {
     expect(entryId).toBe(diary.entries[0].id);
     expect(payload).toEqual({
       foodId: diary.entries[0].foodId,
-      servingId: diary.entries[0].servingSnapshot.id,
+      servingId: diary.entries[0].servingSnapshot!.id,
       quantity: 2,
       mealType: "dinner",
       consumedAt: "2026-09-08T04:00:00.000Z"

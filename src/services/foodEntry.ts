@@ -85,37 +85,6 @@ export function buildDatabaseMeal(food: DatabaseFood, servingId: string | undefi
   };
 }
 
-export function buildQuickAddMeal(
-  values: { name: string; calories: number; proteinGrams: number; carbGrams: number; fatGrams: number },
-  mealType: MealType,
-  date: string
-): Meal {
-  const foodItem: FoodItem = {
-    id: localId("food"),
-    name: values.name || "Quick add",
-    servingSize: "1 serving",
-    quantity: 1,
-    nutrition: {
-      calories: values.calories,
-      proteinGrams: values.proteinGrams,
-      carbGrams: values.carbGrams,
-      fatGrams: values.fatGrams,
-      provenance: ["manual_entry"]
-    },
-    confidence: 1,
-    provenance: ["manual_entry"]
-  };
-
-  return {
-    id: localId("meal"),
-    title: foodItem.name,
-    mealType,
-    capturedWith: "quick",
-    capturedAt: timestampFor(date),
-    entries: [{ id: localId("entry"), foodItem, userEdited: true }]
-  };
-}
-
 /**
  * Log entries carry a full timestamp, but they must land on the diary day the
  * user is looking at. For today that means "now"; for any other day it means

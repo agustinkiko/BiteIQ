@@ -6,6 +6,7 @@ import {
   FoodSearchWarning,
   FoodSourceDetails,
   FoodSourceId,
+  MealType,
   Nutrients100g,
   ServingOption
 } from "@/types/domain";
@@ -54,6 +55,39 @@ type FoodSearchResponse = {
 
 type FoodDetailResponse = { food: CanonicalFood };
 
+type CanonicalPortion = {
+  food: CanonicalFood;
+  servingId: string;
+  servingName: string;
+  quantity: string;
+  calories: string;
+  consumedGrams: string | null;
+  consumedMilliliters: string | null;
+};
+
+type UsualFoodsResponse = { usual: CanonicalPortion[]; recent: CanonicalPortion[] };
+
+type CookingFatsResponse = {
+  fats: (CanonicalPortion & { key: string; label: string; detail: string })[];
+  warnings: FoodSearchWarning[];
+};
+
+/** One loggable amount of a food: a serving, how many, and what that comes to. */
+export type FoodPortion = {
+  food: DatabaseFood;
+  servingId: string;
+  servingLabel: string;
+  quantity: number;
+  calories: number;
+  grams?: number;
+  milliliters?: number;
+};
+
+export type UsualFoods = { usual: FoodPortion[]; recent: FoodPortion[] };
+
+/** A fat offered under "Cooked with?", e.g. "1 tsp oil" from "1 tsp olive oil". */
+export type CookingFat = FoodPortion & { key: string; label: string; detail: string };
+
 const SEARCH_LIMIT = 40;
 
 export const foodRepository = {
@@ -70,6 +104,28 @@ export const foodRepository = {
     };
   },
 
+  /** The foods this person usually logs in a meal, and other recent ones, with the last amount. */
+  async usual(mealType: MealType, signal?: AbortSignal): Promise<UsualFoods> {
+    const response = await apiRequest<UsualFoodsResponse>(
+      `/foods/usual?mealType=${encodeURIComponent(mealType)}`,
+      { signal }
+    );
+    return {
+      usual: response.usual.map(mapPortion),
+      recent: response.recent.map(mapPortion)
+    };
+  },
+
+  async cookingFats(signal?: AbortSignal): Promise<CookingFat[]> {
+    const response = await apiRequest<CookingFatsResponse>("/foods/cooking-fats", { signal });
+    return response.fats.map((fat) => ({
+      ...mapPortion(fat),
+      key: fat.key,
+      label: fat.label,
+      detail: fat.detail
+    }));
+  },
+
   async get(foodId: string, signal?: AbortSignal): Promise<DatabaseFood> {
     const response = await apiRequest<FoodDetailResponse>(
       `/foods/${encodeURIComponent(foodId)}`,
@@ -78,6 +134,20 @@ export const foodRepository = {
     return mapCanonicalFood(response.food);
   }
 };
+
+function mapPortion(portion: CanonicalPortion): FoodPortion {
+  const grams = positiveNumber(portion.consumedGrams);
+  const milliliters = positiveNumber(portion.consumedMilliliters);
+  return {
+    food: mapCanonicalFood(portion.food),
+    servingId: portion.servingId,
+    servingLabel: portion.servingName,
+    quantity: positiveNumber(portion.quantity) ?? 1,
+    calories: finiteNumber(portion.calories) ?? 0,
+    ...(grams === undefined ? {} : { grams }),
+    ...(milliliters === undefined ? {} : { milliliters })
+  };
+}
 
 function mapWarning(warning: FoodSearchWarning): FoodSearchWarning {
   return {

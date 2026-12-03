@@ -1,14 +1,25 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 import { defaultGoal } from "@/config/defaults";
 import { useDayLog } from "@/hooks/useDayLog";
+import { diaryRepository } from "@/repositories/diaryRepository";
 import { HomeScreen } from "@/screens/HomeScreen";
-import { todayKey } from "@/services/dates";
+import { shiftDateKey, todayKey } from "@/services/dates";
 import { emptyNutrition } from "@/services/nutritionMath";
 import { useAppStore } from "@/store/useAppStore";
 import { DailyLog, Meal, MealType } from "@/types/domain";
 
 jest.mock("@/hooks/useDayLog", () => ({ useDayLog: jest.fn() }));
+jest.mock("@/auth/authClient", () => ({
+  authClient: { useSession: () => ({ data: { user: { id: "today-test-user" } } }) }
+}));
+jest.mock("@/repositories/diaryRepository", () => ({
+  createClientId: () => "99999999-9999-4999-8999-999999999999",
+  diaryRepository: { previousMeals: jest.fn() }
+}));
+
+const copyFrom = jest.fn();
 
 function meal(mealType: MealType, foods: { name: string; calories: number }[]): Meal {
   return {
@@ -31,30 +42,47 @@ function meal(mealType: MealType, foods: { name: string; calories: number }[]): 
   } as Meal;
 }
 
-function setDay(meals: Meal[]) {
+function setDay(meals: Meal[], state: { isOffline?: boolean; pendingCount?: number; proteinGrams?: number } = {}) {
   const date = todayKey();
   const log: DailyLog = { date, meals, waterMl: 0, exercises: [] };
   const calories = meals.flatMap((m) => m.entries).reduce((sum, e) => sum + e.foodItem.nutrition.calories, 0);
   jest.mocked(useDayLog).mockReturnValue({
     date,
     log,
-    totals: { ...emptyNutrition(), calories },
+    totals: { ...emptyNutrition(), calories, proteinGrams: state.proteinGrams ?? 0 },
     remaining: defaultGoal.calories - calories,
     isLoading: false,
     isError: false,
-    isOffline: false
+    isOffline: state.isOffline ?? false,
+    pendingCount: state.pendingCount ?? 0,
+    copyFrom
   } as unknown as ReturnType<typeof useDayLog>);
 }
 
 function renderHome() {
-  const navigation = { navigate: jest.fn() };
-  render(<HomeScreen navigation={navigation} />);
+  const focusListeners: (() => void)[] = [];
+  const navigation = {
+    navigate: jest.fn(),
+    addListener: jest.fn((event: string, listener: () => void) => {
+      if (event === "focus") focusListeners.push(listener);
+      return () => undefined;
+    }),
+    /** What React Navigation does when the person comes back to this tab. */
+    focus: () => focusListeners.forEach((listener) => listener())
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(
+    <QueryClientProvider client={client}>
+      <HomeScreen navigation={navigation} />
+    </QueryClientProvider>
+  );
   return navigation;
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
-  useAppStore.setState({ goal: { ...defaultGoal, calories: 2100 } });
+  useAppStore.setState({ goal: { ...defaultGoal, calories: 2100, proteinGrams: 140, carbGrams: 210, fatGrams: 70 } });
+  jest.mocked(diaryRepository.previousMeals).mockResolvedValue([]);
 });
 
 it("always reads today's log", () => {
@@ -87,4 +115,98 @@ it("shows each logged meal with its calories and food names", () => {
 
   fireEvent.press(screen.getByLabelText("Dinner, add food"));
   expect(navigation.navigate).toHaveBeenCalledWith("FoodSearch", { mealType: "dinner", date: todayKey() });
+});
+
+it("shows eaten, target and the three macros inside the hero card", () => {
+  setDay([meal("breakfast", [{ name: "Oats", calories: 860 }])], { proteinGrams: 62.4 });
+  renderHome();
+  expect(screen.getByText("860 eaten · target 2,100")).toBeTruthy();
+  expect(screen.getByText("Protein 62/140 g")).toBeTruthy();
+  expect(screen.getByText("Carbs 0/210 g")).toBeTruthy();
+  expect(screen.getByText("Fat 0/70 g")).toBeTruthy();
+});
+
+it("offers quick add and the usual-foods tip on an empty day", () => {
+  setDay([]);
+  const navigation = renderHome();
+  expect(screen.getByText("After a few days")).toBeTruthy();
+  fireEvent.press(screen.getByText("Quick add calories"));
+  expect(navigation.navigate).toHaveBeenCalledWith("QuickAdd", expect.objectContaining({ date: todayKey() }));
+});
+
+it("counts the entries that wait for a connection and marks their meal", () => {
+  const waiting = { ...meal("dinner", [{ name: "Chili", calories: 390 }]), pendingSync: true };
+  setDay([meal("breakfast", [{ name: "Oats", calories: 300 }]), waiting], { pendingCount: 1 });
+  renderHome();
+  expect(screen.getByText("You're offline")).toBeTruthy();
+  expect(screen.getByText("1 entry will sync when you're back")).toBeTruthy();
+  expect(screen.getAllByText("Not synced")).toHaveLength(1);
+});
+
+it("says two entries, not two entry", () => {
+  setDay([], { pendingCount: 2 });
+  renderHome();
+  expect(screen.getByText("2 entries will sync when you're back")).toBeTruthy();
+});
+
+it("shows no offline banner on a synced, online day", () => {
+  setDay([meal("breakfast", [{ name: "Oats", calories: 300 }])]);
+  renderHome();
+  expect(screen.queryByText("You're offline")).toBeNull();
+  expect(screen.queryByText("Not synced")).toBeNull();
+});
+
+it("repeats yesterday's dinner into an empty dinner with one tap", async () => {
+  const yesterday = shiftDateKey(todayKey(), -1);
+  jest.mocked(diaryRepository.previousMeals).mockResolvedValue([
+    { mealType: "dinner", localDate: yesterday, entryCount: 2, calorieTotal: "640.000000", names: ["Rice", "Adobo"] },
+    { mealType: "breakfast", localDate: yesterday, entryCount: 1, calorieTotal: "300.000000", names: ["Oats"] }
+  ]);
+  copyFrom.mockResolvedValue(2);
+  setDay([meal("breakfast", [{ name: "Oats", calories: 300 }])]);
+  const navigation = renderHome();
+
+  // Breakfast is already logged, so only the empty dinner offers a repeat.
+  fireEvent.press(await screen.findByText("Repeat yesterday's"));
+
+  expect(await screen.findByText("Added 2 foods to dinner.")).toBeTruthy();
+  expect(diaryRepository.previousMeals).toHaveBeenCalledWith(todayKey(), expect.any(AbortSignal));
+  expect(copyFrom).toHaveBeenCalledTimes(1);
+  expect(copyFrom).toHaveBeenCalledWith({
+    clientId: "99999999-9999-4999-8999-999999999999",
+    fromDate: yesterday,
+    mealType: "dinner"
+  });
+  expect(navigation.navigate).not.toHaveBeenCalled();
+});
+
+it("names the weekday for an older meal and shows why a repeat failed", async () => {
+  const threeDaysAgo = shiftDateKey(todayKey(), -3);
+  const weekday = new Date(`${threeDaysAgo}T12:00:00`).toLocaleDateString("en-US", { weekday: "long" });
+  jest.mocked(diaryRepository.previousMeals).mockResolvedValue([
+    { mealType: "lunch", localDate: threeDaysAgo, entryCount: 1, calorieTotal: "500.000000", names: ["Sinigang"] }
+  ]);
+  copyFrom.mockRejectedValue(new Error("Reconnect to copy food from another day."));
+  setDay([meal("breakfast", [{ name: "Oats", calories: 300 }])]);
+  renderHome();
+
+  fireEvent.press(await screen.findByText(`Repeat ${weekday}'s`));
+
+  expect(await screen.findByText("Reconnect to copy food from another day.")).toBeTruthy();
+});
+
+it("asks again for the previous meals when the person comes back to Today", async () => {
+  const yesterday = shiftDateKey(todayKey(), -1);
+  setDay([meal("breakfast", [{ name: "Oats", calories: 300 }])]);
+  const navigation = renderHome();
+  await waitFor(() => expect(diaryRepository.previousMeals).toHaveBeenCalledTimes(1));
+  expect(screen.queryByText("Repeat yesterday's")).toBeNull();
+
+  // Yesterday's dinner is logged on the Diary tab while Today stays mounted.
+  jest.mocked(diaryRepository.previousMeals).mockResolvedValue([
+    { mealType: "dinner", localDate: yesterday, entryCount: 1, calorieTotal: "371.000000", names: ["Chicken"] }
+  ]);
+  act(() => navigation.focus());
+
+  expect(await screen.findByText("Repeat yesterday's")).toBeTruthy();
 });

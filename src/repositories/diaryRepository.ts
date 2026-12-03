@@ -30,25 +30,42 @@ export type DiaryServingSnapshot = {
   sourceServingId: string | null;
 };
 
-export type DiaryEntry = {
+type DiaryEntryCommon = {
   id: string;
   clientId: string;
   userId: string;
   mealType: MealType;
-  foodId: string | null;
   foodNameSnapshot: string;
   brandSnapshot: string | null;
   sourceSnapshot: DiarySourceSnapshot;
-  servingSnapshot: DiaryServingSnapshot;
   quantity: string;
-  consumedGrams: string | null;
-  consumedMilliliters: string | null;
   calorieSnapshot: string;
   nutrientSnapshot: Record<string, DiaryNutrient>;
   consumedAt: string;
   createdAt: string;
   updatedAt: string;
 };
+
+/** A food from the database, with the serving and weight that were eaten. */
+export type FoodDiaryEntry = DiaryEntryCommon & {
+  /** Days cached before quick add existed have no `kind`. They are all foods. */
+  kind?: "food";
+  foodId: string | null;
+  servingSnapshot: DiaryServingSnapshot;
+  consumedGrams: string | null;
+  consumedMilliliters: string | null;
+};
+
+/** A typed-in calorie estimate. It has no food, serving or weight. */
+export type QuickAddDiaryEntry = DiaryEntryCommon & {
+  kind: "quick_add";
+  foodId: null;
+  servingSnapshot: null;
+  consumedGrams: null;
+  consumedMilliliters: null;
+};
+
+export type DiaryEntry = FoodDiaryEntry | QuickAddDiaryEntry;
 
 export type DiaryDay = {
   localDate: string;
@@ -70,6 +87,37 @@ export type DiaryEntryValues = {
 
 export type CreateDiaryEntry = DiaryEntryValues & {
   clientId?: string;
+};
+
+export type QuickAddValues = {
+  name?: string;
+  calories: number;
+  proteinGrams?: number;
+  carbohydrateGrams?: number;
+  fatGrams?: number;
+  mealType: MealType;
+  consumedAt: string;
+};
+
+export type CreateQuickAdd = QuickAddValues & {
+  clientId?: string;
+};
+
+export type CopyDiary = {
+  clientId: string;
+  fromDate: string;
+  /** Copy this meal only. Leave it out to copy the whole day. */
+  mealType?: MealType;
+  consumedAt: string;
+};
+
+/** The latest earlier day that has entries in a meal. */
+export type PreviousMeal = {
+  mealType: MealType;
+  localDate: string;
+  entryCount: number;
+  calorieTotal: string;
+  names: string[];
 };
 
 type DiaryResponse = { diary: DiaryDay };
@@ -122,6 +170,57 @@ export const diaryRepository = {
     }
   },
 
+  async createQuickAdd(date: string, input: CreateQuickAdd): Promise<DiaryDay> {
+    const response = await apiRequest<DiaryResponse>(
+      `/diary/${encodeURIComponent(date)}/quick-add`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          clientId: input.clientId ?? createClientId(),
+          ...quickAddBody(input)
+        })
+      }
+    );
+    return response.diary;
+  },
+
+  async updateQuickAdd(entryId: string, input: QuickAddValues): Promise<DiaryDay | null> {
+    try {
+      const response = await apiRequest<DiaryResponse>(
+        `/diary/quick-add/${encodeURIComponent(entryId)}`,
+        { method: "PATCH", body: JSON.stringify(quickAddBody(input)) }
+      );
+      return response.diary;
+    } catch (error) {
+      if (isNotFound(error)) return null;
+      throw error;
+    }
+  },
+
+  /** Copies a day, or one meal of it, onto `date`. The same `clientId` copies nothing twice. */
+  async copyDay(date: string, input: CopyDiary): Promise<{ diary: DiaryDay; copied: number }> {
+    return apiRequest<{ diary: DiaryDay; copied: number }>(
+      `/diary/${encodeURIComponent(date)}/copy`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          clientId: input.clientId,
+          fromDate: input.fromDate,
+          ...(input.mealType ? { mealType: input.mealType } : {}),
+          consumedAt: input.consumedAt
+        })
+      }
+    );
+  },
+
+  async previousMeals(date: string, signal?: AbortSignal): Promise<PreviousMeal[]> {
+    const response = await apiRequest<{ meals: PreviousMeal[] }>(
+      `/diary/${encodeURIComponent(date)}/previous-meals`,
+      { signal }
+    );
+    return response.meals;
+  },
+
   async deleteEntry(entryId: string): Promise<DiaryDay | null> {
     try {
       const response = await apiRequest<DiaryResponse>(
@@ -135,6 +234,19 @@ export const diaryRepository = {
     }
   }
 };
+
+/** Only the fields the server accepts. A blank macro is left out, not sent as zero. */
+function quickAddBody(input: QuickAddValues) {
+  return {
+    ...(input.name ? { name: input.name } : {}),
+    calories: input.calories,
+    ...(input.proteinGrams === undefined ? {} : { proteinGrams: input.proteinGrams }),
+    ...(input.carbohydrateGrams === undefined ? {} : { carbohydrateGrams: input.carbohydrateGrams }),
+    ...(input.fatGrams === undefined ? {} : { fatGrams: input.fatGrams }),
+    mealType: input.mealType,
+    consumedAt: input.consumedAt
+  };
+}
 
 export function createClientId(): string {
   if (typeof globalThis.crypto?.randomUUID === "function") {
