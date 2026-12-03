@@ -5,7 +5,8 @@ the Shared Table look, 10 flow maps and 42 phone screens. This page maps
 each screen to the app and lists the order we build them in.
 
 The pictures in [`penpot/`](penpot/) are exported from Penpot on
-2026-12-02, after the consistency pass described below. Penpot stays the
+2026-12-02, after the consistency pass described below. Phases 1 to 4
+are built. Penpot stays the
 source of truth.
 
 [Backend support](BACKEND_SUPPORT.md) lists each step and button with the
@@ -67,12 +68,12 @@ the app has a screen for this job, but in the old layout.
 | C3 | Nutrition | Built | 3 |
 | C4 | Goals | Built | 3 |
 | C5 | Me | Built (3 of the rows, see below) | 3 |
-| E1 | First day | Built | 3 |
-| E2 | No match | Missing | 4 |
-| E3 | Offline | Old (queue works, no banner) | 4 |
-| E4 | Food search is down | Missing | 4 |
-| B3 | Add to meal, usual foods | Old | 4 |
-| B4 | Confirm portion, cooking fat | Old | 4 |
+| E1 | First day | Built | 3, 4 |
+| E2 | No match | Built (quick add only, see below) | 4 |
+| E3 | Offline | Built | 4 |
+| E4 | Food search is down | Built | 4 |
+| B3 | Add to meal, usual foods | Built (Quick add chip only, see below) | 4 |
+| B4 | Confirm portion, cooking fat | Built | 4 |
 | B5 | Weekly check-in | Missing | 6 |
 | H1 | Household | Missing | 5 |
 | H2 | Cook a shared pot | Missing | 5 |
@@ -104,15 +105,27 @@ the app has a screen for this job, but in the old layout.
 - **F1.7 note.** Penpot says the app "learns your real burn each Monday".
   That needs the weekly check-in (phase 6), so until then the note says
   the target is a starting point.
-- **Today (E1, H3).** "Quick add calories" shows only when the quick add
-  preview is on, and there is no "After a few days" tip. Both wait for
-  phase 4. The shared pot card on H3 waits for phase 5. Today always shows
-  today. Other days are on Diary.
-- **Today macros.** Penpot shows the macros as one line inside the "Left
-  for today" card. The app shows them as three bars in a card below it.
-- **Diary (C2).** The top-right button opens Nutrition. Penpot shows "copy
-  day" there, which waits for phase 4. In Penpot, a tap on the day total
-  opens Nutrition.
+- **Today (E1, B2, E3).** The shared pot card on H3 and the people in
+  the top-right corner wait for phase 5. Today always shows today. Other
+  days are on Diary. "Repeat Monday's" shows on an empty meal when an
+  earlier day has that meal. It names yesterday, a weekday in the last
+  week, or a date. The E3 note about shared pots waits for phase 5.
+- **Add to meal (B3).** Only the **Quick add** chip shows. **Barcode**
+  needs phase 8 and **Recipes** needs phase 5. The search field has no
+  microphone. A food is "usual" for a meal after you log it in that meal
+  on 2 days.
+- **Portion (B4).** The unit chips come from the food's serving sizes, so
+  "oz" shows only for a food that has it. The chips sit under the amount.
+  A cooking fat is saved as its own diary entry, so you can edit or delete
+  it alone. The screen lists 6 nutrients. Penpot shows a note about 18.
+- **No match (E2).** There is no "Create it as a recipe" until phase 5.
+- **Quick add.** Penpot has no board for the quick add form. The app
+  asks for calories, an optional name and optional macros. The diary
+  marks the entry "Estimate".
+- **Diary (C2).** The copy button copies a whole day after you confirm.
+  A past day copies to today. On today, it copies the day before. Penpot
+  has no board for the confirm step. The "Shared pot" badge waits for
+  phase 5.
 - **Nutrition (C3).** A nutrient no food reported shows "Not reported" and
   no total. The 7-day chart from the old screen stays below the board's
   content.
