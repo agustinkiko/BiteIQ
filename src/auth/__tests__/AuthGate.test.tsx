@@ -70,7 +70,7 @@ describe("AuthGate", () => {
       </AuthGate>
     );
 
-    expect(screen.getByText("Sign in to continue")).toBeTruthy();
+    expect(screen.getByText("Welcome back.")).toBeTruthy();
     expect(screen.queryByText("Start tracking")).toBeNull();
   });
 

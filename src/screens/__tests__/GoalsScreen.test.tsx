@@ -237,3 +237,70 @@ describe("GoalsScreen session ownership", () => {
     expect(screen.getByRole("button", { name: "Review calculated goal" }).props.accessibilityState?.disabled).toBe(false);
   });
 });
+
+describe("GoalsScreen goal and pace", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockUseSession.mockReturnValue({
+      data: { user: { id: "user-a" } },
+      isPending: false
+    } as ReturnType<typeof authClient.useSession>);
+    repository.get.mockResolvedValue(profileA);
+    repository.getGoal.mockResolvedValue(goalA);
+    repository.calculateGoal.mockResolvedValue(calculationA);
+    useAppStore.setState({
+      hasCompletedOnboarding: true,
+      serverStateUserId: "user-a",
+      user: { ...defaultUser, id: "user-a", name: "Alice" },
+      goal: { ...defaultGoal, calories: 2000 }
+    });
+  });
+
+  it("shows the saved target and macros, with protein per kg of body weight", async () => {
+    renderGoals();
+
+    expect(await screen.findByText("2,000")).toBeTruthy();
+    expect(screen.getByText("150 g")).toBeTruthy();
+    expect(screen.getByText("2 g per kg")).toBeTruthy();
+    expect(screen.getByText("200 g")).toBeTruthy();
+    expect(screen.getByText("40% of kcal")).toBeTruthy();
+  });
+
+  it("explains the pace and sends a new one for review", async () => {
+    renderGoals();
+
+    expect(await screen.findByText("0.5 kg a week is about 550 kcal a day under your burn.")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "0.75 kg a week" }));
+    expect(screen.getByText("0.75 kg a week is about 825 kcal a day under your burn.")).toBeTruthy();
+
+    fireEvent.press(screen.getByRole("button", { name: "Review calculated goal" }));
+
+    await waitFor(() => expect(repository.calculateGoal).toHaveBeenCalledWith(
+      expect.objectContaining({ goalType: "lose", weeklyRateKg: -0.75, targetWeightKg: 70 })
+    ));
+  });
+
+  it("drops the pace when the goal is to maintain", async () => {
+    renderGoals();
+
+    fireEvent.press(await screen.findByText("Maintain"));
+    expect(screen.queryByRole("button", { name: "0.5 kg a week" })).toBeNull();
+    expect(screen.getByText("Maintain aims to eat about what you burn each day.")).toBeTruthy();
+
+    fireEvent.press(screen.getByRole("button", { name: "Review calculated goal" }));
+
+    await waitFor(() => expect(repository.calculateGoal).toHaveBeenCalledWith(
+      expect.objectContaining({ goalType: "maintain", weeklyRateKg: 0 })
+    ));
+  });
+
+  it("changes a macro share from its row", async () => {
+    renderGoals();
+
+    fireEvent.press(await screen.findByRole("button", { name: /^Carbs, 200 g/ }));
+    fireEvent.press(screen.getByRole("button", { name: "Increase Carbs" }));
+
+    expect(screen.getByText("45% of kcal")).toBeTruthy();
+    expect(screen.getByText("Adjust the percentages until they add up to 100%.")).toBeTruthy();
+  });
+});

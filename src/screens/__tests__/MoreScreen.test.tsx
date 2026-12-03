@@ -3,11 +3,13 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 
 import { authClient } from "@/auth/authClient";
 import { defaultGoal, defaultUser } from "@/config/defaults";
+import { profileRepository } from "@/repositories/profileRepository";
 import { MoreScreen } from "@/screens/MoreScreen";
 import { useAppStore } from "@/store/useAppStore";
 import { useOfflineStore } from "@/store/useOfflineStore";
 
 jest.mock("@/auth/authClient", () => ({ authClient: { signOut: jest.fn() } }));
+jest.mock("@/repositories/profileRepository", () => ({ profileRepository: { get: jest.fn() } }));
 
 const userId = "more-screen-user";
 const date = "2026-09-19";
@@ -21,6 +23,7 @@ function renderMore() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(profileRepository.get).mockResolvedValue(null);
   useAppStore.setState({
     hasCompletedOnboarding: true,
     serverStateUserId: userId,
@@ -61,10 +64,26 @@ it.each(["network", "response"] as const)("shows a %s sign-out failure and prese
   expect(useAppStore.getState().logs).toEqual({});
 });
 
-it("shows readable rounded goals and describes the live nutrition views", () => {
+it("sums up the goal as calories and weekly pace", () => {
+  useAppStore.setState({ goal: { ...useAppStore.getState().goal, weeklyRateKg: -0.5 } });
   renderMore();
-  expect(screen.getByText("1731 cal • 129.8p / 173.1c / 57.7f")).toBeTruthy();
+  expect(screen.getByText("Me")).toBeTruthy();
+  expect(screen.getByText("1,731 kcal · lose 0.5 kg/wk")).toBeTruthy();
   expect(screen.getByText("Daily nutrients, macro split, and 7-day calories")).toBeTruthy();
-  expect(screen.queryByText(/high protein/)).toBeNull();
+  expect(screen.getByText("No ads. No data selling.")).toBeTruthy();
   expect(useAppStore.getState().goal.proteinGrams).toBe(129.812);
+});
+
+it("shows the pace in pounds and the units for an imperial profile", async () => {
+  jest.mocked(profileRepository.get).mockResolvedValue({ measurementSystem: "imperial" } as never);
+  useAppStore.setState({ goal: { ...useAppStore.getState().goal, weeklyRateKg: 0.25 } });
+  renderMore();
+  expect(await screen.findByText("Imperial")).toBeTruthy();
+  expect(screen.getByText("1,731 kcal · gain 0.6 lb/wk")).toBeTruthy();
+});
+
+it("shows calories alone when no pace is stored", () => {
+  useAppStore.setState({ goal: { ...useAppStore.getState().goal, weeklyRateKg: undefined } });
+  renderMore();
+  expect(screen.getByText("1,731 kcal")).toBeTruthy();
 });
