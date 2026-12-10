@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Image, Pressable, StyleSheet, View } from "react-native";
 
 import { authClient } from "@/auth/authClient";
 import { AppText } from "@/components/AppText";
@@ -16,10 +16,12 @@ import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { AssistantBadge, KitchenBadge } from "@/components/SourceBadge";
 import { waterServingMl } from "@/config/defaults";
-import { DEVELOPMENT_PREVIEW, featureFlags } from "@/config/features";
-import { colors, dataColors, gradients, radius, spacing } from "@/config/theme";
+import { featureFlags } from "@/config/features";
+import { colors, dataColors, elevation, gradients, radius, spacing } from "@/config/theme";
 import { useDayLog } from "@/hooks/useDayLog";
 import { useHousehold, usePots, useRefreshHousehold } from "@/hooks/useHousehold";
+import { snapRoute, useAiSettings } from "@/hooks/usePhotoLogging";
+import { aiKeys, aiRepository } from "@/repositories/aiRepository";
 import { PreviousMeal, createClientId, diaryRepository } from "@/repositories/diaryRepository";
 import { Pot, householdRepository, potKcalPer100g } from "@/repositories/householdRepository";
 import { CheckIn, weightRepository } from "@/repositories/weightRepository";
@@ -28,9 +30,16 @@ import { daysBetween, fromDateKey, todayKey } from "@/services/dates";
 import { useInviteStore } from "@/services/inviteLink";
 import { mealTypeForNow } from "@/services/meals";
 import { exerciseCalories, exerciseMinutes, ratio } from "@/services/nutritionMath";
+import { mealLabel, mealTimeTitle } from "@/services/photoMeal";
 import { formatKcal, missingDataLines } from "@/services/weightPresentation";
 import { useAppStore } from "@/store/useAppStore";
-import { CaptureMode, Meal, MealType } from "@/types/domain";
+import { QueuedPhoto, usePhotoQueue } from "@/store/usePhotoQueue";
+import { usePhotoSession } from "@/store/usePhotoSession";
+import { Meal, MealType } from "@/types/domain";
+
+const NO_PHOTOS: QueuedPhoto[] = [];
+/** How long "Lunch saved · Undo" stays up. */
+export const UNDO_TOAST_MS = 10_000;
 
 const mealSlots: { type: MealType; label: string }[] = [
   { type: "breakfast", label: "Breakfast" },
@@ -41,13 +50,21 @@ const mealSlots: { type: MealType; label: string }[] = [
 
 /**
  * Today, after the Penpot boards E1 (empty day), B2 (with logs), E3 (offline)
- * and H3 (a shared pot waiting). Always shows today.
+ * H3 (a shared pot waiting), and P1 and P6 (Snap, and a photo meal just
+ * logged). Always shows today.
  */
 export function HomeScreen({ navigation }: any) {
   const goal = useAppStore((state) => state.goal);
   const addWater = useAppStore((state) => state.addWater);
   const userId = authClient.useSession().data?.user.id;
-  const { date, log, totals, isLoading, isError, isOffline, pendingCount, copyFrom, createPotShare } = useDayLog(todayKey());
+  const { date, log, totals, isLoading, isError, isOffline, pendingCount, copyFrom, createPotShare, deleteEntry } = useDayLog(todayKey());
+  const aiSettings = useAiSettings().data;
+  const lastLogged = usePhotoSession((state) => state.lastLogged);
+  const setLastLogged = usePhotoSession((state) => state.setLastLogged);
+  const queuedPhotos = usePhotoQueue((state) => (userId ? state.photosByUser[userId] : undefined) ?? NO_PHOTOS);
+  const [toastVisible, setToastVisible] = useState(false);
+  const [undoing, setUndoing] = useState(false);
+  const nowMeal = mealTypeForNow();
   const { household } = useHousehold();
   const pots = usePots(Boolean(household));
   const refreshHousehold = useRefreshHousehold();
@@ -153,168 +170,249 @@ export function HomeScreen({ navigation }: any) {
     navigation.navigate("FoodSearch", { mealType, date });
   }
 
-  function openCapture(mode: CaptureMode) {
-    navigation.navigate("AddMeal", { preferredMode: mode, date });
+  function snap() {
+    navigation.navigate(snapRoute(aiSettings), { mealType: nowMeal, date });
   }
 
+  // A new photo meal shows "Lunch saved · Undo" for a few seconds.
+  useEffect(() => {
+    if (!lastLogged || lastLogged.date !== date) return;
+    setToastVisible(true);
+    const timer = setTimeout(() => setToastVisible(false), UNDO_TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [lastLogged, date]);
+
+  async function undo() {
+    if (!lastLogged || undoing) return;
+    setUndoing(true);
+    try {
+      for (const entryId of lastLogged.entryIds) await deleteEntry(entryId);
+      setNotice(`${mealLabel(lastLogged.mealType)} removed.`);
+      setLastLogged(undefined);
+      setToastVisible(false);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "That did not undo. Delete the foods from the diary.");
+    } finally {
+      setUndoing(false);
+    }
+  }
+
+  const snapCard = Boolean(aiSettings?.ready) && !isLoading && !log.meals.some((meal) => meal.mealType === nowMeal);
+  const photoNote = lastLogged?.date === date ? lastLogged.noted : undefined;
+
   return (
-    <Screen contentStyle={styles.screen}>
-      <Reveal index={0}>
-        <ScreenTitle
-          overline={headerDate(date)}
-          title="Today"
-          right={household ? <AvatarStack people={household.members} /> : undefined}
-        />
-      </Reveal>
-
-      <Reveal index={1}>
-        <CaloriesHero
-          eaten={totals.calories}
-          target={goal.calories + burned}
-          macros={[
-            { label: "Protein", value: totals.proteinGrams, target: goal.proteinGrams },
-            { label: "Carbs", value: totals.carbGrams, target: goal.carbGrams },
-            { label: "Fat", value: totals.fatGrams, target: goal.fatGrams }
-          ]}
-        />
-      </Reveal>
-
-      {isLoading ? (
-        <View style={styles.notice}>
-          <ActivityIndicator color={colors.primary} size="small" />
-          <AppText variant="small" color={colors.muted}>Loading your day…</AppText>
-        </View>
-      ) : isOffline || pendingCount > 0 ? (
-        <View accessibilityRole="alert" style={styles.offline}>
-          <Ionicons name="cloud-offline-outline" size={22} color={colors.successDeep} />
-          <View style={styles.flex}>
-            <AppText weight="700" color={colors.successDeep}>You're offline</AppText>
-            <AppText variant="small">
-              {pendingCount > 0
-                ? `${pendingCount} ${pendingCount === 1 ? "entry" : "entries"} will sync when you're back`
-                : "Your saved days are still here."}
-            </AppText>
-          </View>
-        </View>
-      ) : isError ? (
-        <Notice icon="alert-circle-outline" message="Your diary didn't load. Try again in a moment." />
-      ) : null}
-
-      {waitingPots.map((pot, index) => (
-        <Reveal key={pot.id} index={2 + index}>
-          <PotCard
-            pot={pot}
-            busy={potBusy === pot.id}
-            onOpen={() => navigation.navigate("PotShare", { potId: pot.id, date, mealType: mealTypeForNow() })}
-            onAdd={() => void addPotShare(pot)}
-            onSkip={() => void skipPot(pot)}
+    <View style={styles.root}>
+      <Screen contentStyle={styles.screen}>
+        <Reveal index={0}>
+          <ScreenTitle
+            overline={headerDate(date)}
+            title="Today"
+            right={household ? <AvatarStack people={household.members} /> : undefined}
           />
         </Reveal>
-      ))}
 
-      {notice ? (
-        <View accessibilityRole="alert" style={styles.notice}>
-          <AppText variant="small" style={styles.flex}>{notice}</AppText>
-        </View>
-      ) : null}
-
-      {checkIn.data?.due ? <CheckInCard checkIn={checkIn.data} onPress={() => navigation.navigate("CheckIn")} /> : null}
-
-      {!logged && !isLoading ? (
-        <Reveal index={2}>
-          <Card style={styles.empty}>
-            <GradientFill gradient={gradients.action} style={styles.emptyMark} />
-            <AppText variant="h1" style={styles.center}>Nothing logged yet</AppText>
-            <AppText color={colors.muted} style={styles.center}>
-              Log anything you've eaten today. Rough is fine; you can fix it later.
-            </AppText>
-            <Button label="Log food" icon="add" onPress={() => openSearch(mealTypeForNow())} style={styles.stretch} />
-            <Pressable accessibilityRole="button" hitSlop={8} onPress={() => navigation.navigate("QuickAdd", { date, mealType: mealTypeForNow() })}>
-              <AppText weight="700" color={colors.primary}>Quick add calories</AppText>
-            </Pressable>
-          </Card>
+        <Reveal index={1}>
+          <CaloriesHero
+            eaten={totals.calories}
+            target={goal.calories + burned}
+            macros={[
+              { label: "Protein", value: totals.proteinGrams, target: goal.proteinGrams },
+              { label: "Carbs", value: totals.carbGrams, target: goal.carbGrams },
+              { label: "Fat", value: totals.fatGrams, target: goal.fatGrams }
+            ]}
+          />
         </Reveal>
-      ) : null}
 
-      {!logged && !isLoading ? (
-        <Reveal index={3}>
+        {isLoading ? (
+          <View style={styles.notice}>
+            <ActivityIndicator color={colors.primary} size="small" />
+            <AppText variant="small" color={colors.muted}>Loading your day…</AppText>
+          </View>
+        ) : isOffline || pendingCount > 0 ? (
+          <View accessibilityRole="alert" style={styles.offline}>
+            <Ionicons name="cloud-offline-outline" size={22} color={colors.successDeep} />
+            <View style={styles.flex}>
+              <AppText weight="700" color={colors.successDeep}>You're offline</AppText>
+              <AppText variant="small">
+                {pendingCount > 0
+                  ? `${pendingCount} ${pendingCount === 1 ? "entry" : "entries"} will sync when you're back`
+                  : "Your saved days are still here."}
+              </AppText>
+            </View>
+          </View>
+        ) : isError ? (
+          <Notice icon="alert-circle-outline" message="Your diary didn't load. Try again in a moment." />
+        ) : null}
+
+        {waitingPots.map((pot, index) => (
+          <Reveal key={pot.id} index={2 + index}>
+            <PotCard
+              pot={pot}
+              busy={potBusy === pot.id}
+              onOpen={() => navigation.navigate("PotShare", { potId: pot.id, date, mealType: mealTypeForNow() })}
+              onAdd={() => void addPotShare(pot)}
+              onSkip={() => void skipPot(pot)}
+            />
+          </Reveal>
+        ))}
+
+        {notice ? (
+          <View accessibilityRole="alert" style={styles.notice}>
+            <AppText variant="small" style={styles.flex}>{notice}</AppText>
+          </View>
+        ) : null}
+
+        {queuedPhotos.length > 0 ? (
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={`${queuedPhotos.length} ${queuedPhotos.length === 1 ? "photo" : "photos"} waiting`}
+            onPress={() => navigation.navigate("PhotoQueue", { mealType: nowMeal, date })}
+            pressedScale={0.98}
+          >
+            <Card style={styles.mealCard}>
+              <Ionicons name="images-outline" size={22} color={colors.primary} />
+              <View style={styles.flex}>
+                <AppText weight="700">{`${queuedPhotos.length} ${queuedPhotos.length === 1 ? "photo" : "photos"} waiting`}</AppText>
+                <AppText variant="small" color={colors.muted}>
+                  {queuedPhotos.some((photo) => photo.status !== "waiting") ? "Ready to check" : "Read when you're back online"}
+                </AppText>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
+            </Card>
+          </PressableScale>
+        ) : null}
+
+        {checkIn.data?.due ? <CheckInCard checkIn={checkIn.data} onPress={() => navigation.navigate("CheckIn")} /> : null}
+
+        {snapCard ? (
+          <Reveal index={2}>
+            <PressableScale accessibilityRole="button" accessibilityLabel={`${mealTimeTitle(nowMeal)}. Snap it?`} onPress={snap} pressedScale={0.98}>
+              <Card style={styles.snapCard}>
+                <View style={styles.snapIcon}>
+                  <GradientFill gradient={gradients.action} fill />
+                  <Ionicons name="camera-outline" size={28} color={colors.onPrimary} />
+                </View>
+                <View style={styles.flex}>
+                  <AppText variant="h2" weight="700">{`${mealTimeTitle(nowMeal)}. Snap it?`}</AppText>
+                  <AppText variant="small" color={colors.muted}>Photo, barcode or label. You check it before it is saved.</AppText>
+                </View>
+              </Card>
+            </PressableScale>
+          </Reveal>
+        ) : null}
+
+        {!logged && !isLoading ? (
+          <Reveal index={2}>
+            <Card style={styles.empty}>
+              <GradientFill gradient={gradients.action} style={styles.emptyMark} />
+              <AppText variant="h1" style={styles.center}>Nothing logged yet</AppText>
+              <AppText color={colors.muted} style={styles.center}>
+                Log anything you've eaten today. Rough is fine; you can fix it later.
+              </AppText>
+              <Button label="Log food" icon="add" onPress={() => openSearch(mealTypeForNow())} style={styles.stretch} />
+              <Pressable accessibilityRole="button" hitSlop={8} onPress={() => navigation.navigate("QuickAdd", { date, mealType: mealTypeForNow() })}>
+                <AppText weight="700" color={colors.primary}>Quick add calories</AppText>
+              </Pressable>
+            </Card>
+          </Reveal>
+        ) : null}
+
+        {!logged && !isLoading ? (
+          <Reveal index={3}>
+            <View style={styles.tip}>
+              <Ionicons name="sparkles" size={18} color={colors.success} />
+              <View style={styles.flex}>
+                <AppText weight="700">After a few days</AppText>
+                <AppText variant="small" color={colors.muted}>
+                  Your usual foods move to the top, and one tap on + logs your normal portion.
+                </AppText>
+              </View>
+            </View>
+          </Reveal>
+        ) : null}
+
+        {logged ? (
+          <View style={styles.meals}>
+            {mealSlots.map((slot, index) => (
+              <Reveal key={slot.type} index={3 + index}>
+                <MealCard
+                  label={slot.label}
+                  meals={log.meals.filter((meal) => meal.mealType === slot.type)}
+                  onPress={() => openSearch(slot.type)}
+                  previous={previous.find((meal) => meal.mealType === slot.type)}
+                  today={date}
+                  userId={userId}
+                  repeating={repeating === slot.type}
+                  onRepeat={repeat}
+                />
+              </Reveal>
+            ))}
+          </View>
+        ) : null}
+
+        {household && (isOffline || pendingCount > 0) ? (
+          <AppText variant="small" color={colors.muted}>Shared pots update when you reconnect.</AppText>
+        ) : null}
+
+        {photoNote ? (
           <View style={styles.tip}>
             <Ionicons name="sparkles" size={18} color={colors.success} />
             <View style={styles.flex}>
-              <AppText weight="700">After a few days</AppText>
-              <AppText variant="small" color={colors.muted}>
-                Your usual foods move to the top, and one tap on + logs your normal portion.
+              <AppText weight="700">{`Noted: your ${photoNote.name} is usually ${photoNote.grams} g`}</AppText>
+              <AppText variant="small" color={colors.muted}>Next time I start from that.</AppText>
+            </View>
+            <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" hitSlop={10} onPress={() => setLastLogged(lastLogged ? { ...lastLogged, noted: undefined } : undefined)}>
+              <Ionicons name="close" size={18} color={colors.subtle} />
+            </Pressable>
+          </View>
+        ) : null}
+
+        {featureFlags.water.enabled ? (
+          <Card style={styles.water}>
+            <View style={styles.rowBetween}>
+              <AppText weight="700">Water</AppText>
+              <AppText weight="700" color={dataColors.water}>
+                {Math.round(log.waterMl / waterServingMl)} / {Math.round(goal.waterMl / waterServingMl)} cups
               </AppText>
             </View>
-          </View>
-        </Reveal>
-      ) : null}
-
-      {logged ? (
-        <View style={styles.meals}>
-          {mealSlots.map((slot, index) => (
-            <Reveal key={slot.type} index={3 + index}>
-              <MealCard
-                label={slot.label}
-                meals={log.meals.filter((meal) => meal.mealType === slot.type)}
-                onPress={() => openSearch(slot.type)}
-                previous={previous.find((meal) => meal.mealType === slot.type)}
-                today={date}
-                repeating={repeating === slot.type}
-                onRepeat={repeat}
-              />
-            </Reveal>
-          ))}
-        </View>
-      ) : null}
-
-      {household && (isOffline || pendingCount > 0) ? (
-        <AppText variant="small" color={colors.muted}>Shared pots update when you reconnect.</AppText>
-      ) : null}
-
-      {featureFlags.mealPhoto.enabled || featureFlags.barcode.enabled || featureFlags.voice.enabled ? (
-        <View style={styles.previews}>
-          <View style={styles.quickRow}>
-            {featureFlags.mealPhoto.enabled ? <QuickAction icon="camera-outline" label="Scan a meal" onPress={() => openCapture("photo")} /> : null}
-            {featureFlags.barcode.enabled ? <QuickAction icon="barcode-outline" label="Scan a barcode" onPress={() => openCapture("barcode")} /> : null}
-            {featureFlags.voice.enabled ? <QuickAction icon="mic-outline" label="Voice" onPress={() => openCapture("voice")} /> : null}
-          </View>
-          <AppText variant="tiny" color={colors.muted}>{DEVELOPMENT_PREVIEW}</AppText>
-        </View>
-      ) : null}
-
-      {featureFlags.water.enabled ? (
-        <Card style={styles.water}>
-          <View style={styles.rowBetween}>
-            <AppText weight="700">Water</AppText>
-            <AppText weight="700" color={dataColors.water}>
-              {Math.round(log.waterMl / waterServingMl)} / {Math.round(goal.waterMl / waterServingMl)} cups
-            </AppText>
-          </View>
-          <View style={styles.waterRow}>
-            <RoundButton icon="remove" label="Remove a cup of water" onPress={() => addWater(date, -waterServingMl)} />
-            <View style={styles.flex}>
-              <ProgressBar value={ratio(log.waterMl, goal.waterMl)} color={dataColors.water} height={10} />
+            <View style={styles.waterRow}>
+              <RoundButton icon="remove" label="Remove a cup of water" onPress={() => addWater(date, -waterServingMl)} />
+              <View style={styles.flex}>
+                <ProgressBar value={ratio(log.waterMl, goal.waterMl)} color={dataColors.water} height={10} />
+              </View>
+              <RoundButton icon="add" label="Add a cup of water" onPress={() => addWater(date, waterServingMl)} />
             </View>
-            <RoundButton icon="add" label="Add a cup of water" onPress={() => addWater(date, waterServingMl)} />
-          </View>
-        </Card>
-      ) : null}
-
-      {featureFlags.exercise.enabled ? (
-        <PressableScale accessibilityRole="button" onPress={() => navigation.navigate("Exercise", { date })} pressedScale={0.98}>
-          <Card style={styles.mealCard}>
-            <View style={styles.flex}>
-              <AppText weight="700">Exercise</AppText>
-              <AppText variant="small" color={colors.muted}>
-                {burned > 0 ? `${exerciseMinutes(log)} minutes · ${Math.round(burned)} kcal` : "Log a workout to add it to your day"}
-              </AppText>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
           </Card>
-        </PressableScale>
+        ) : null}
+
+        {featureFlags.exercise.enabled ? (
+          <PressableScale accessibilityRole="button" onPress={() => navigation.navigate("Exercise", { date })} pressedScale={0.98}>
+            <Card style={styles.mealCard}>
+              <View style={styles.flex}>
+                <AppText weight="700">Exercise</AppText>
+                <AppText variant="small" color={colors.muted}>
+                  {burned > 0 ? `${exerciseMinutes(log)} minutes · ${Math.round(burned)} kcal` : "Log a workout to add it to your day"}
+                </AppText>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
+            </Card>
+          </PressableScale>
+        ) : null}
+      </Screen>
+      {toastVisible && lastLogged ? (
+        <View accessibilityRole="alert" style={styles.toast}>
+          <Ionicons name="checkmark" size={20} color={colors.onPrimary} />
+          <AppText weight="700" color={colors.onPrimary} style={styles.flex}>
+            {`${mealLabel(lastLogged.mealType)} saved · ${Math.round(lastLogged.calories).toLocaleString("en-US")} kcal`}
+          </AppText>
+          {lastLogged.entryIds.length > 0 ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Undo" disabled={undoing} hitSlop={10} onPress={() => void undo()}>
+              <AppText weight="700" color={colors.primaryBright}>{undoing ? "Undoing…" : "Undo"}</AppText>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
-    </Screen>
+    </View>
   );
 }
 
@@ -329,12 +427,14 @@ function MealCard({
   onPress,
   previous,
   today,
+  userId,
   repeating,
   onRepeat
 }: {
   label: string;
   meals: Meal[];
   onPress: () => void;
+  userId?: string;
   /** The last earlier day that has this meal. An empty meal offers to repeat it. */
   previous?: PreviousMeal;
   today: string;
@@ -345,16 +445,24 @@ function MealCard({
   const calories = entries.reduce((sum, entry) => sum + entry.foodItem.nutrition.calories, 0);
   const waiting = meals.some((meal) => meal.pendingSync);
   const fromPot = meals.some((meal) => meal.capturedWith === "pot");
+  const photoId = meals.find((meal) => meal.photoId)?.photoId;
   const assistant = meals.find((meal) => meal.byAssistant)?.byAssistant;
   return (
     <PressableScale accessibilityRole="button" accessibilityLabel={`${label}, add food`} onPress={onPress} pressedScale={0.98}>
       <Card style={styles.mealCard}>
+        {photoId ? <MealPhoto userId={userId} photoId={photoId} /> : null}
         <View style={styles.flex}>
           <AppText weight="700">{label}</AppText>
           <AppText variant="small" color={colors.muted} numberOfLines={1}>
             {entries.length ? entries.map((entry) => entry.foodItem.name).join(", ") : "Not logged yet"}
           </AppText>
           {fromPot ? <KitchenBadge label="Shared pot" /> : null}
+          {photoId ? (
+            <View style={styles.photoBadge}>
+              <Ionicons name="camera" size={12} color={colors.successDeep} />
+              <AppText variant="tiny" weight="700" color={colors.successDeep}>Photo · you checked it</AppText>
+            </View>
+          ) : null}
           {assistant ? <AssistantBadge name={assistant} /> : null}
         </View>
         {entries.length ? (
@@ -382,6 +490,24 @@ function MealCard({
         ) : null}
       </Card>
     </PressableScale>
+  );
+}
+
+/** The small photo the server keeps for a meal logged from a photo. */
+function MealPhoto({ userId, photoId }: { userId?: string; photoId: string }) {
+  const thumbnail = useQuery({
+    queryKey: aiKeys.thumbnail(userId, photoId),
+    enabled: Boolean(userId),
+    staleTime: Infinity,
+    retry: false,
+    queryFn: ({ signal }) => aiRepository.thumbnail(photoId, signal)
+  });
+  return thumbnail.data ? (
+    <Image source={{ uri: thumbnail.data }} style={styles.thumb} accessibilityLabel="Meal photo" accessibilityIgnoresInvertColors />
+  ) : (
+    <View style={[styles.thumb, styles.thumbEmpty]}>
+      <Ionicons name="camera-outline" size={20} color={colors.subtle} />
+    </View>
   );
 }
 
@@ -465,17 +591,6 @@ function Notice({ icon, message }: { icon: keyof typeof Ionicons.glyphMap; messa
   );
 }
 
-function QuickAction({ icon, label, onPress }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void }) {
-  return (
-    <PressableScale accessibilityRole="button" onPress={onPress} style={styles.flex} pressedScale={0.96}>
-      <Card style={styles.quickAction}>
-        <Ionicons name={icon} size={24} color={colors.primary} />
-        <AppText variant="small" weight="700">{label}</AppText>
-      </Card>
-    </PressableScale>
-  );
-}
-
 function RoundButton({ icon, label, onPress }: { icon: "add" | "remove"; label: string; onPress: () => void }) {
   return (
     <PressableScale accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.round} pressedScale={0.88}>
@@ -528,9 +643,36 @@ const styles = StyleSheet.create({
   mealCard: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   checkInIcon: { width: 40, height: 40, borderRadius: 20, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md },
-  previews: { gap: spacing.xs },
-  quickRow: { flexDirection: "row", gap: spacing.md },
-  quickAction: { alignItems: "center", gap: spacing.sm },
+  root: { flex: 1 },
+  snapCard: { flexDirection: "row", alignItems: "center", gap: spacing.lg, paddingVertical: spacing.xl },
+  snapIcon: { width: 64, height: 64, borderRadius: 32, overflow: "hidden", alignItems: "center", justifyContent: "center" },
+  thumb: { width: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.surfaceRaised },
+  thumbEmpty: { alignItems: "center", justifyContent: "center" },
+  photoBadge: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    marginTop: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    borderRadius: radius.badge,
+    backgroundColor: colors.successSoft
+  },
+  toast: {
+    position: "absolute",
+    left: spacing.lg,
+    right: spacing.lg,
+    bottom: spacing.lg,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    minHeight: 52,
+    borderRadius: radius.md,
+    backgroundColor: colors.ink,
+    ...elevation.raised
+  },
   water: { gap: spacing.md },
   waterRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   round: { width: 36, height: 36, borderRadius: 18, overflow: "hidden", alignItems: "center", justifyContent: "center" }

@@ -7,7 +7,6 @@ import { z } from "zod";
 
 import type { BiteIqDatabase } from "../../db/client.js";
 import { userGoals } from "../../db/schema/index.js";
-import type { NutritionProviderRegistry } from "../../providers/nutrition/types.js";
 import {
   localDateSchema,
   mealTypeSchema,
@@ -23,7 +22,7 @@ import {
 import type { NutrientValues } from "../foods/contracts.js";
 import { portionForMeasure } from "../foods/portions.js";
 import type { CanonicalFood, FoodRepository } from "../foods/repository.js";
-import { searchFoods } from "../foods/routes.js";
+import type { FoodSearch } from "../foods/search.js";
 import { calculateGoal } from "../goals/calculator.js";
 import { saveGoal, withWarnings, type GoalsRepository } from "../goals/repository.js";
 import { calculationInput } from "../goals/routes.js";
@@ -45,7 +44,7 @@ export interface ToolContext {
   goals: GoalsRepository;
   weight: WeightRepository;
   assistants: AssistantsRepository;
-  providers: NutritionProviderRegistry;
+  searchFoods: FoodSearch;
   log: FastifyBaseLogger;
   now: () => Date;
 }
@@ -157,11 +156,11 @@ const searchFoodsTool = tool({
     limit: z.number().int().min(1).max(10).optional().describe("At most this many foods. Default 5."),
   }).strict(),
   async run(context, input) {
-    const found = await searchFoods(
-      { repository: context.foods, providers: context.providers, log: context.log },
+    const found = await context.searchFoods(
       context.connection.userId,
       input.query,
       input.limit ?? 5,
+      context.log,
     );
     return {
       foods: found.foods.map(foodResult),

@@ -112,11 +112,6 @@ export function DiaryScreen({ navigation }: any) {
             >
               <Ionicons name="copy-outline" size={22} color={colors.ink} />
             </PressableScale>
-            {featureFlags.naturalLanguageAi.enabled ? (
-              <PressableScale accessibilityRole="button" accessibilityLabel="Ask the assistant" hitSlop={10} onPress={() => navigation.navigate("Assistant")} style={styles.headerButton} pressedScale={0.85}>
-                <Ionicons name="sparkles-outline" size={22} color={colors.ink} />
-              </PressableScale>
-            ) : null}
           </View>
         }
       />
@@ -271,7 +266,7 @@ function MealSection({
                   ) : null}
                 </View>
               </View>
-              {meal.inference ? <Ionicons name="sparkles" size={14} color={colors.primary} /> : null}
+              {meal.photoId ? <Ionicons name="camera" size={14} color={colors.primary} accessibilityLabel="From a photo" /> : null}
               <AppText weight="700">{Math.round(entry.foodItem.nutrition.calories).toLocaleString()}</AppText>
             </Pressable>
           ))}

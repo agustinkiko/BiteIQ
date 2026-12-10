@@ -258,7 +258,7 @@ describe("server composition", () => {
     const buildOptions: BuildAppOptions[] = [];
     const buildConfiguredApp = vi.fn(async (options: BuildAppOptions) => {
       buildOptions.push(options);
-      return { close, listen, log: { info: vi.fn() } } as never;
+      return { close, listen, log: { info: vi.fn(), warn: vi.fn() } } as never;
     });
 
     const runtime = await startServer(config, {
@@ -279,6 +279,7 @@ describe("server composition", () => {
         appUrl: config.appUrl,
         googleSignIn: false,
         nutritionProviders,
+        ai: { secret: config.authSecret },
         checkDatabaseHealth: expect.any(Function),
       },
     ]);

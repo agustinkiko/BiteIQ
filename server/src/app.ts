@@ -13,6 +13,9 @@ import type { BiteIqAuth } from "./auth/auth.js";
 import { requireUser, setAuthenticatedUser } from "./auth/guard.js";
 import type { BiteIqDatabase } from "./db/client.js";
 import { ApiError, ErrorCode, registerErrorHandler } from "./errors.js";
+import { accountRoutes } from "./modules/account/routes.js";
+import { aiRoutes } from "./modules/ai/routes.js";
+import { createSecretBox } from "./modules/ai/secretBox.js";
 import { mcpRoutes } from "./modules/assistants/mcp.js";
 import { isPublicOAuthPath, oauthRoutes } from "./modules/assistants/oauth.js";
 import { assistantsRoutes } from "./modules/assistants/routes.js";
@@ -34,6 +37,16 @@ export type BuildAppOptions = {
   googleSignIn?: boolean;
   /** The public site address. The MCP and OAuth addresses are built from it. */
   appUrl?: string;
+  ai?: AppAiOptions;
+};
+
+export type AppAiOptions = {
+  /** The server's AUTH_SECRET. Provider API keys are encrypted with a key derived from it. */
+  secret?: string;
+  /** Tests pass a fake provider here. */
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+  readsPerMinute?: number;
 };
 
 const bodyLimit = 64 * 1024;
@@ -56,6 +69,16 @@ const redactedLogPaths = [
   "token",
   "req.query.code",
   "req.query.code_challenge",
+  "apiKey",
+  "*.apiKey",
+  "apiKeyCiphertext",
+  "*.apiKeyCiphertext",
+  "image",
+  "*.image",
+  "thumbnail",
+  "*.thumbnail",
+  "req.headers['x-api-key']",
+  "headers['x-api-key']",
   "headers.authorization",
   "headers.cookie",
   "headers['x-usda-api-key']",
@@ -173,9 +196,19 @@ export async function buildApp(
       providers: options.nutritionProviders,
     });
     await app.register(diaryRoutes, { db: options.db });
+    const ai = options.ai ?? {};
+    await app.register(aiRoutes, {
+      db: options.db,
+      providers: options.nutritionProviders,
+      secretBox: ai.secret ? createSecretBox(ai.secret) : null,
+      ...(ai.fetch ? { fetch: ai.fetch } : {}),
+      ...(ai.timeoutMs ? { timeoutMs: ai.timeoutMs } : {}),
+      ...(ai.readsPerMinute ? { readsPerMinute: ai.readsPerMinute } : {}),
+    });
     await app.register(householdRoutes, { db: options.db });
     await app.register(recipesRoutes, { db: options.db });
     await app.register(weightRoutes, { db: options.db });
+    await app.register(accountRoutes, { db: options.db });
 
     if (!options.appUrl) {
       throw new Error("The public app URL is required when application routes are enabled.");
@@ -293,10 +326,11 @@ function isPublicRequest(request: FastifyRequest): boolean {
     || isPublicOAuthPath(path ?? "");
 }
 
-type RateLimitGroup = "auth" | "food-search" | "oauth" | "mcp";
+type RateLimitGroup = "auth" | "account-data" | "food-search" | "oauth" | "mcp";
 
 const rateLimitMax: Record<RateLimitGroup, number> = {
   auth: 10,
+  "account-data": 10,
   "food-search": 60,
   oauth: 30,
   mcp: 120,
@@ -315,9 +349,18 @@ function isPasswordAuthAttempt(request: FastifyRequest): boolean {
   ].some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }
 
+/** Export reads every row the person has; delete cannot be undone. */
+function isAccountDataRequest(request: FastifyRequest): boolean {
+  const path = request.url.split("?", 1)[0];
+  return (request.method === "DELETE" && path === "/api/me")
+    || (request.method === "GET" && path === "/api/me/export");
+}
+
+/** Requests outside every group are not rate-limited. */
 function rateLimitGroup(request: FastifyRequest): RateLimitGroup | null {
   const path = request.url.split("?", 1)[0] ?? "";
   if (isPasswordAuthAttempt(request)) return "auth";
+  if (isAccountDataRequest(request)) return "account-data";
   if (path === "/api/foods/search") return "food-search";
   if (path === "/api/mcp") return "mcp";
   if (path.startsWith("/api/oauth/") || path.startsWith("/.well-known/oauth-")) return "oauth";

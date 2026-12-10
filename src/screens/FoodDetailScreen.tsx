@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -15,6 +16,7 @@ import { SourceBadge } from "@/components/SourceBadge";
 import { noBrowserOutline } from "@/components/TextField";
 import { colors, dataColors, displayFont, radius, spacing } from "@/config/theme";
 import { useDayLog } from "@/hooks/useDayLog";
+import { useAiSettings } from "@/hooks/usePhotoLogging";
 import { createClientId } from "@/repositories/diaryRepository";
 import { CookingFat, foodRepository } from "@/repositories/foodRepository";
 import { formatAmount, formatNumber, mealWord } from "@/services/amounts";
@@ -32,12 +34,13 @@ const mealTypes: MealType[] = ["breakfast", "lunch", "dinner", "snack"];
 
 /** Portion (Penpot B4): the amount, what it was cooked with, then add or save. */
 export function FoodDetailScreen({ navigation, route }: Props) {
-  const { mode, date, mealId, entryId } = route.params;
+  const { mode, date, mealId, entryId, capture } = route.params;
   const userId = authClient.useSession().data?.user.id;
   const addMeal = useAppStore((state) => state.addMeal);
   const recordFoodUse = useAppStore((state) => state.recordFoodUse);
   const cacheFood = useAppStore((state) => state.cacheFood);
   const day = useDayLog(date);
+  const aiReady = useAiSettings().data?.ready === true;
   const existing = mode === "edit" && mealId && entryId
     ? day.log.meals.find((item) => item.id === mealId)?.entries.find((item) => item.id === entryId)
     : undefined;
@@ -175,7 +178,14 @@ export function FoodDetailScreen({ navigation, route }: Props) {
           return;
         }
         await day.createEntry(
-          { foodId: food.id, servingId: unit.servingId, quantity, mealType, clientId: clientIds.current.food },
+          {
+            foodId: food.id,
+            servingId: unit.servingId,
+            quantity,
+            mealType,
+            clientId: clientIds.current.food,
+            ...(capture ? { captureMethod: capture } : {})
+          },
           {
             name: food.name,
             detail: formatAmount(quantity, findServing(food, unit.servingId).label),
@@ -327,6 +337,16 @@ export function FoodDetailScreen({ navigation, route }: Props) {
         </AppText>
       </Card>
 
+      {food?.source === "openfoodfacts" ? (
+        <View style={styles.openData}>
+          <Ionicons name="information-circle-outline" size={18} color={colors.muted} />
+          <View style={styles.flex}>
+            <AppText variant="small" weight="700">Open data from Open Food Facts (ODbL)</AppText>
+            <AppText variant="small" color={colors.muted}>Filled in by volunteers. Check it against the package.</AppText>
+          </View>
+        </View>
+      ) : null}
+
       {saveError ? <AppText accessibilityRole="alert" color={colors.danger}>{saveError}</AppText> : null}
       <Button
         label={
@@ -339,6 +359,16 @@ export function FoodDetailScreen({ navigation, route }: Props) {
         onPress={save}
         disabled={isSaving}
       />
+      {mode === "add" && capture === "barcode" && aiReady ? (
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={8}
+          style={styles.labelLink}
+          onPress={() => navigation.replace("PhotoCapture", { mealType, date, mode: "label" })}
+        >
+          <AppText weight="700" color={colors.primary}>Label looks different? Scan the label</AppText>
+        </Pressable>
+      ) : null}
       {mode === "edit" && !deleteConfirmation ? (
         <Button label="Delete entry" icon="trash" variant="secondary" onPress={() => setDeleteConfirmation(true)} disabled={isSaving} />
       ) : null}
@@ -452,5 +482,8 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border
   },
   factLast: { borderBottomWidth: 0, marginBottom: spacing.xs },
+  flex: { flex: 1, minWidth: 0 },
+  openData: { flexDirection: "row", gap: spacing.md, padding: spacing.lg, borderRadius: radius.lg, backgroundColor: colors.surfaceRaised },
+  labelLink: { alignSelf: "center", paddingVertical: spacing.sm },
   dangerCard: { gap: spacing.md, borderColor: colors.danger, backgroundColor: colors.dangerSoft }
 });

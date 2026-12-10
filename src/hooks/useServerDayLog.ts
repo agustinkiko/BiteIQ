@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { authClient } from "@/auth/authClient";
 import { clearUserSessionData } from "@/auth/sessionCleanup";
 import {
+  CaptureMethod,
   DiaryDay,
   DiaryEntry,
   DiaryEntryValues,
@@ -22,6 +23,7 @@ import {
   useOfflineStore
 } from "@/store/useOfflineStore";
 import {
+  CaptureMode,
   DailyLog,
   FoodSelection,
   Meal,
@@ -46,6 +48,8 @@ type CreateSelection = FoodSelection & {
   mealType: MealType;
   /** Pass the same id again to retry a create without adding a second entry. */
   clientId?: string;
+  captureMethod?: CaptureMethod;
+  photoId?: string;
 };
 type UpdateSelection = FoodSelection & { mealType: MealType };
 export type QuickAddInput = Omit<QuickAddValues, "consumedAt">;
@@ -455,6 +459,7 @@ function mapDiaryEntry(entry: DiaryEntry): Meal {
     mealType: entry.mealType,
     capturedWith: captureMode(entry),
     capturedAt: entry.consumedAt,
+    ...(entry.photoId ? { photoId: entry.photoId } : {}),
     ...(entry.assistant ? { byAssistant: entry.assistant.name } : {}),
     entries: [
       {
@@ -483,7 +488,7 @@ function captureMode(entry: DiaryEntry): Meal["capturedWith"] {
     case "pot":
       return "pot";
     default:
-      return "search";
+      return entry.captureMethod ? capturedWith[entry.captureMethod] : "search";
   }
 }
 
@@ -513,6 +518,13 @@ function amountFields(entry: DiaryEntry) {
       };
   }
 }
+
+const capturedWith: Record<CaptureMethod, CaptureMode> = {
+  photo: "photo",
+  words: "text",
+  barcode: "barcode",
+  label: "label"
+};
 
 function nutrientAmount(
   nutrients: DiaryDay["summary"]["nutrientTotals"],
@@ -595,7 +607,7 @@ function zonedParts(formatter: Intl.DateTimeFormat, instant: number) {
   };
 }
 
-function isOfflineError(error: unknown): boolean {
+export function isOfflineError(error: unknown): boolean {
   return error instanceof TypeError ||
     (error instanceof Error && /network request failed|failed to fetch|offline/i.test(error.message));
 }

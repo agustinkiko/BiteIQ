@@ -58,9 +58,10 @@ export function portionForMeasure(
   const exact = measured.find(({ size }) => size.eq(wanted));
   if (exact) return portion(food, exact.serving, "1.0000");
 
-  // A serving counted in grams or millilitres gives an exact quantity.
+  // A serving counted in grams or millilitres, or one of exactly 100, gives an exact quantity.
   const base =
     measured.find(({ serving }) => serving.unit === measure.unit) ??
+    measured.find(({ size }) => size.eq(100)) ??
     measured.find(({ serving }) => serving.isDefault) ??
     measured[0];
   if (!base) return null;

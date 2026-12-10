@@ -30,6 +30,9 @@ export type DiaryServingSnapshot = {
   sourceServingId: string | null;
 };
 
+/** How a food got into the diary, when it was not typed into search. */
+export type CaptureMethod = "photo" | "words" | "barcode" | "label";
+
 type DiaryEntryCommon = {
   id: string;
   clientId: string;
@@ -44,6 +47,9 @@ type DiaryEntryCommon = {
   consumedAt: string;
   createdAt: string;
   updatedAt: string;
+  /** Days cached before photo logging have neither field. */
+  captureMethod?: CaptureMethod | null;
+  photoId?: string | null;
   /** The assistant that made or last changed this entry. Days cached before phase 9 have none. */
   assistant?: { connectionId: string; name: string } | null;
 };
@@ -110,6 +116,9 @@ export type DiaryEntryValues = {
 
 export type CreateDiaryEntry = DiaryEntryValues & {
   clientId?: string;
+  captureMethod?: CaptureMethod;
+  /** The checked photo this food came from. The server keeps the photo once it is logged. */
+  photoId?: string;
 };
 
 export type QuickAddValues = {
@@ -174,7 +183,9 @@ export const diaryRepository = {
           servingId: input.servingId,
           quantity: input.quantity,
           mealType: input.mealType,
-          consumedAt: input.consumedAt
+          consumedAt: input.consumedAt,
+          ...(input.captureMethod ? { captureMethod: input.captureMethod } : {}),
+          ...(input.photoId ? { photoId: input.photoId } : {})
         })
       }
     );

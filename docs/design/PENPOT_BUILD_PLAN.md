@@ -67,30 +67,30 @@ the app has a screen for this job, but in the old layout.
 | C2 | Diary | Built | 3, 5 |
 | C3 | Nutrition | Built | 3 |
 | C4 | Goals | Built | 3 |
-| C5 | Me | Built (6 of the rows, see below) | 3, 5, 9 |
+| C5 | Me | Built (all rows, see below) | 3, 5, 7, 8, 9 |
 | E1 | First day | Built | 3, 4 |
 | E2 | No match | Built | 4, 5 |
 | E3 | Offline | Built (see below) | 4, 5 |
 | E4 | Food search is down | Built | 4 |
-| B3 | Add to meal, usual foods | Built (no Barcode chip, see below) | 4, 5 |
+| B3 | Add to meal, usual foods | Built (see below) | 4, 5, 8 |
 | B4 | Confirm portion, cooking fat | Built | 4 |
 | B5 | Weekly check-in | Built | 6 |
 | H1 | Household | Built | 5 |
 | H2 | Cook a shared pot | Built | 5 |
 | H3 | Today, your share is waiting | Built | 3, 5 |
 | H4 | Log your share | Built | 5 |
-| P1 | Today with Snap | Missing | 8 |
-| P2 | Camera | Preview only | 8 |
-| P3 | Reading your plate | Missing | 8 |
-| P4 | Check it | Preview only | 8 |
-| P5 | Fix an item | Missing | 8 |
-| P6 | Logged, with undo | Missing | 8 |
-| P7 | Not sure | Missing | 8 |
-| P8 | Offline photos | Missing | 8 |
-| P9 | No AI on this server | Missing | 8 |
-| P10 | Barcode and label | Preview only | 8 |
+| P1 | Today with Snap | Built (see below) | 8 |
+| P2 | Camera | Built (see below) | 8 |
+| P3 | Reading your plate | Built (see below) | 8 |
+| P4 | Check it | Built | 8 |
+| P5 | Fix an item | Built | 8 |
+| P6 | Logged, with undo | Built (see below) | 8 |
+| P7 | Not sure | Built | 8 |
+| P8 | Offline photos | Built (see below) | 8 |
+| P9 | No AI on this server | Built (see below) | 8 |
+| P10 | Barcode and label | Built (see below) | 8 |
 | M1 | Where your diary lives | Missing | 10 |
-| M2 | AI for photos | Preview only | 8 |
+| M2 | AI for photos | Built (see below) | 8 |
 | M3 | Connect an assistant | Built | 9 |
 | M4 | Approve access | Built | 9 |
 | M5 | Assistant activity | Built (no "You asked" card, see below) | 9 |
@@ -101,9 +101,9 @@ the app has a screen for this job, but in the old layout.
   the person opened an invite link before signing in. A used or expired
   link says so and offers the other two choices. The goal is saved on
   step 4, so step 5 has no Back.
-- **Tab bar.** The app shows Today, Diary, a center **Log** button,
-  Progress and Me. Snap replaces **Log** in phase 8, when the server can
-  read photos.
+- **Tab bar.** The app shows Today, Diary, a center **Snap** button,
+  Progress and Me. Snap opens the camera when AI for photos is set up,
+  and P9 when it is not.
 - **Progress tab.** Penpot has no board for it. It shows the trend weight
   with the B5 chart, **Log weight**, the real burn (or what it still
   needs) and the last 10 weigh-ins. Tap a weigh-in to edit or delete it.
@@ -127,8 +127,13 @@ the app has a screen for this job, but in the old layout.
 - **Today check-in card.** Penpot has no board for it. A small card under
   the shared pot cards shows while this week's check-in waits for an
   answer and Adaptive is on.
-- **Add to meal (B3).** The **Quick add** and **Recipes** chips show.
-  **Barcode** needs phase 8. The search field has no microphone. A food
+- **Order of the cards on Today.** Under the calories: a shared pot
+  waiting (H3), photos waiting to be read (P8), the weekly check-in, the
+  Snap card (P1), then the meals and the "Noted" card (P6). Things other
+  people or the app are waiting on come first, then the suggestion to
+  snap. The "Lunch saved · Undo" bar floats above the tab bar.
+- **Add to meal (B3).** The **Recipes**, **Barcode** and **Quick add**
+  chips show. The search field has no microphone. A food
   is "usual" for a meal after you log it in that meal on 2 days. Recipes
   do not show in the usual list yet; they show when the search matches
   their name.
@@ -163,13 +168,58 @@ the app has a screen for this job, but in the old layout.
   check-in saves its target as their own number, so that switch shows on
   after one. Goal type and pace can be changed here, and goal weight stays.
   The Weekly check-in row sits under the macros.
-- **Me (C5).** Household, Goals, Nutrition, Assistants, Food sources and
-  Units are shown. Food sources reads "USDA + shared recipes" in a kitchen
-  and "USDA + your recipes" outside one, and does not open. Export and
-  Delete need phase 7. AI for photos needs phase 8. Penpot has no
-  Nutrition row.
+- **Me (C5).** Household, Goals, AI for photos, Nutrition, Assistants,
+  Food sources and Units are in the first card. Export my data and Delete
+  account are in the second. Penpot has no Nutrition row.
 - **Household (H1).** Any member can make an invite link. Only the owner
   sees remove buttons. Kitchen rename and pot delete are not built.
+- **Food sources (C5).** The row reads like the board, "USDA + shared
+  recipes" in a kitchen and "USDA + your recipes" outside one. The
+  database part comes from the server: USDA when it has a key, or the
+  development test foods outside production. It is read-only, because
+  the server owner picks the database. It opens a small screen with no
+  Penpot board.
+- **Export my data (C5).** Penpot says "CSV or JSON". The app saves one
+  JSON file on the web. The native app shows "Download it from OpenBowl
+  on the web", because it cannot save files yet. There is no import yet.
+  The file has AI for photos settings without the key, usual portions,
+  and each meal photo's reading and thumbnail. Full-size photos are left
+  out to keep the file small.
+- **Delete account (C5).** Penpot says "Everything gone within 30 days"
+  and Flow 8 shows a "Scheduled" step. The app deletes everything right
+  away, so the row says so and there is no scheduled step. The confirm
+  screen has no Penpot board. It lists what goes, says it cannot be
+  undone, offers an export, and asks for DELETE or the account's email.
+  A kitchen owner's kitchen passes to the member who joined first. Their
+  recipes and pots are deleted. Others keep their diary entries and their
+  own pots, without the link to the deleted recipe or pot.
+- **Today with Snap (P1, P6).** The Snap card shows when AI for photos
+  is set up and the meal for this time of day is empty. A meal logged
+  from a photo shows its thumbnail and "Photo · you checked it", but no
+  "520 to 680" range: the diary stores one number per food. Undo deletes
+  the foods just added.
+- **Camera (P2).** There is no live viewfinder. The shutter opens the
+  phone's camera, and the gallery button picks a saved photo. There is no
+  Voice mode. The Type mode opens "Tell me in words". The meal chip at the
+  top changes the meal.
+- **Reading (P3).** 4 steps, not 5. The model names the foods and guesses
+  the grams in one answer, so "Working out portions" is part of "Spotting
+  the foods". The steps do not list the foods while they are read.
+- **Check it (P4).** The photo has no numbered markers on the foods: the
+  model gives names and grams, not places in the photo.
+- **Offline photos (P8).** Up to 5 photos wait on the phone. The app reads
+  them when it is back online, then each one opens P4 to check.
+- **No AI (P9).** There is no "Not the admin?" line, because each person
+  sets up AI for themselves. After **Set up AI**, Back opens the camera.
+- **Barcode and label (P10).** The barcode screen uses the browser's
+  barcode reader when there is one. Without it (desktop Chrome on Linux,
+  Firefox, Safari), it says so and takes the typed number. A found food
+  opens the usual portion screen with the Open Food Facts (ODbL) note. It
+  has no "per 100 ml" table and does not say fixes go back to Open Food
+  Facts, because they do not. **Scan the label** reads a nutrition label
+  into a new food.
+- **AI for photos (M2).** "Included with hosted" shows "Later" and cannot
+  be picked. The Test button reads a bundled sample photo.
 - **Assistants (M3).** The MCP address ends in `/api/mcp`, not `/mcp`.
   The copy button shows only where the browser can copy, and says
   "Copied" after a tap. "Change my goals" covers the daily calorie target
@@ -202,7 +252,8 @@ These were open questions. The answers are below.
 - **Phase 10, how people join.** Decided 2026-12-02: offer both email and
   password and Google sign-in.
 - **Phase 8, which AI reads photos.** Decided 2026-12-02: any provider
-  (Anthropic, OpenAI, or OpenAI-compatible such as OpenRouter).
+  (Anthropic, OpenAI, or OpenAI-compatible such as OpenRouter). Each
+  person sets it on M2. The key is stored encrypted and never shown again.
 - **"Manage plan" on Me.** Decided 2026-12-02: leave it out for now.
 
 ## How the pictures were made

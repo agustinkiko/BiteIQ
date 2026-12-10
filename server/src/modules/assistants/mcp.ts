@@ -4,6 +4,7 @@ import type { BiteIqDatabase } from "../../db/client.js";
 import type { NutritionProviderRegistry } from "../../providers/nutrition/types.js";
 import { createDiaryRepository } from "../diary/repository.js";
 import { createFoodRepository } from "../foods/repository.js";
+import { createFoodSearch } from "../foods/search.js";
 import { createGoalsRepository } from "../goals/repository.js";
 import { createWeightRepository } from "../weight/repository.js";
 import { assistantUrls } from "./oauth.js";
@@ -45,6 +46,7 @@ export const mcpRoutes: FastifyPluginAsync<McpRoutesOptions> = async (app, optio
   const assistants = createAssistantsRepository(options.db);
   const diary = createDiaryRepository(options.db);
   const foods = createFoodRepository(options.db);
+  const searchFoods = createFoodSearch(foods, options.providers);
   const goals = createGoalsRepository(options.db);
   const weight = createWeightRepository(options.db);
 
@@ -66,7 +68,7 @@ export const mcpRoutes: FastifyPluginAsync<McpRoutesOptions> = async (app, optio
       goals,
       weight,
       assistants,
-      providers: options.providers,
+      searchFoods,
       log: request.log,
       now: () => new Date(),
     };
