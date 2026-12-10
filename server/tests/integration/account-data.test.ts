@@ -1,16 +1,14 @@
 import { randomUUID } from "node:crypto";
 
-import { getTableName, is } from "drizzle-orm";
-import { PgTable, getTableConfig } from "drizzle-orm/pg-core";
 import type { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "../../src/app.js";
 import { createAuth } from "../../src/auth/auth.js";
 import { createDb } from "../../src/db/client.js";
-import * as schema from "../../src/db/schema/index.js";
 import { exportSections } from "../../src/modules/account/exportSections.js";
 import { createNutritionRegistry } from "../../src/providers/nutrition/registry.js";
+import { tablesPointingAtUser } from "../account/userTables.js";
 import {
   createIntegrationPool,
   integrationDatabaseUrl,
@@ -27,10 +25,7 @@ const authConfig = {
 const personA = { email: "delete-a@example.test", name: "Delete A", password: "person a password value" };
 const personB = { email: "delete-b@example.test", name: "Delete B", password: "person b password value" };
 
-const tablesWithUserId = Object.values(schema)
-  .filter((value): value is PgTable => is(value, PgTable))
-  .filter((table) => getTableConfig(table).columns.some((column) => column.name === "user_id"))
-  .map(getTableName);
+const tablesWithUserId = tablesPointingAtUser.map((table) => table.name);
 
 describe("export my data and delete account", () => {
   const db = createDb(integrationDatabaseUrl);
@@ -40,6 +35,7 @@ describe("export my data and delete account", () => {
   let ids: { a: string; b: string };
   let cookies: { a: string; b: string };
   let food: { foodId: string; servingId: string };
+  let seeds: { a: Seed; b: Seed };
 
   beforeAll(() => {
     pool = createIntegrationPool();
@@ -60,8 +56,10 @@ describe("export my data and delete account", () => {
     };
     cookies = { a: await signIn(personA), b: await signIn(personB) };
     food = await insertChickenFixture(pool);
-    await seedPerson(cookies.a, ids.a, "Person A");
-    await seedPerson(cookies.b, ids.b, "Person B");
+    seeds = {
+      a: await seedPerson(cookies.a, ids.a, "Person A"),
+      b: await seedPerson(cookies.b, ids.b, "Person B"),
+    };
   });
 
   afterEach(async () => {
@@ -109,6 +107,25 @@ describe("export my data and delete account", () => {
     expect(file.sections.dailySummaries).toEqual([
       expect.objectContaining({ localDate: "2026-09-09", calorieTotal: "597.500000" }),
     ]);
+    expect(file.sections.goals.adaptiveTarget).toEqual(expect.any(Boolean));
+    expect(file.sections.kitchen).toEqual({
+      name: "Kitchen of Person A",
+      yourRole: "owner",
+      members: [{ name: "Person A", role: "owner", joinedAt: expect.any(String), isYou: true }],
+    });
+    expect(file.sections.recipes).toEqual([
+      expect.objectContaining({
+        id: seeds.a.recipeId,
+        name: "Person A's adobo",
+        ingredients: [expect.objectContaining({ foodNameSnapshot: "Chicken Test Food", position: 0 })],
+      }),
+    ]);
+    expect(file.sections.pots).toEqual([expect.objectContaining({ id: seeds.a.potId, recipeId: seeds.a.recipeId })]);
+    expect(file.sections.potDismissals).toEqual([expect.objectContaining({ potId: seeds.a.potId })]);
+    // Saving the goal also records today's weight (phase 6), so there are two.
+    expect(file.sections.weighIns).toHaveLength(2);
+    expect(file.sections.weighIns[0]).toMatchObject({ localDate: "2026-09-09", weightKg: "70.000" });
+    expect(file.sections.weeklyCheckIns).toEqual([expect.objectContaining({ weekStart: "2026-09-07", choice: "keep" })]);
 
     const secrets = await pool.query<{ secret: string }>(
       `SELECT password AS secret FROM account WHERE user_id = $1
@@ -122,6 +139,8 @@ describe("export my data and delete account", () => {
     expect(response.body).not.toContain(ids.b);
     expect(response.body).not.toContain(personB.email);
     expect(response.body).not.toContain("Person B");
+    expect(response.body).not.toContain(seeds.b.recipeId);
+    expect(response.body).not.toContain(seeds.b.potId);
   });
 
   it("needs a signed-in person to export", async () => {
@@ -194,6 +213,73 @@ describe("export my data and delete account", () => {
     expect(await rowsFor(ids.b, "user_profiles")).toBe(1);
   });
 
+  it("hands a kitchen to the next member when its owner deletes their account", async () => {
+    // B moves from their own kitchen into A's, then cooks a pot of A's recipe and takes a share of A's pot.
+    expect((await request(cookies.b, "POST", "/api/household/leave")).statusCode).toBe(200);
+    const invite = await request(cookies.a, "POST", "/api/household/invites", { clientId: randomUUID() });
+    const joined = await request(cookies.b, "POST", "/api/household/join", { token: invite.json().invite.token });
+    expect(joined.statusCode, joined.body).toBe(200);
+    const kitchenId = joined.json().household.id as string;
+    const bPotOfARecipe = await request(cookies.b, "POST", "/api/pots", {
+      clientId: randomUUID(),
+      recipeId: seeds.a.recipeId,
+      cookedGrams: 500,
+    });
+    expect(bPotOfARecipe.statusCode, bPotOfARecipe.body).toBe(200);
+    const share = await request(cookies.b, "POST", "/api/diary/2026-09-10/pot-shares", {
+      clientId: randomUUID(),
+      potId: seeds.a.potId,
+      grams: 100,
+      mealType: "dinner",
+      consumedAt: new Date().toISOString(),
+    });
+    expect(share.statusCode, share.body).toBe(200);
+
+    // A's export names B as a member the way Household shows them, and nothing else of B's.
+    const exported = await request(cookies.a, "GET", "/api/me/export");
+    expect(exported.json().sections.kitchen.members).toEqual([
+      { name: "Person A", role: "owner", joinedAt: expect.any(String), isYou: true },
+      { name: "Person B", role: "member", joinedAt: expect.any(String), isYou: false },
+    ]);
+    expect(exported.body).not.toContain(ids.b);
+    expect(exported.body).not.toContain(personB.email);
+    expect(exported.body).not.toContain("2026-09-10");
+
+    const deleted = await request(cookies.a, "DELETE", "/api/me", { confirmation: "DELETE" });
+    expect(deleted.statusCode).toBe(204);
+
+    const members = await pool.query("SELECT user_id, role FROM kitchen_members WHERE kitchen_id = $1", [kitchenId]);
+    expect(members.rows).toEqual([{ user_id: ids.b, role: "owner" }]);
+    const household = await request(cookies.b, "GET", "/api/household");
+    expect(household.json().household).toMatchObject({ id: kitchenId, role: "owner" });
+    // A's recipes and pots go with A (cascade). B's pot keeps its numbers and loses the recipe link;
+    // B's share keeps its diary numbers and loses the pot link (both `on delete set null`).
+    const aRecipes = await pool.query("SELECT 1 FROM recipes WHERE id = $1", [seeds.a.recipeId]);
+    const aPots = await pool.query("SELECT 1 FROM pots WHERE id = $1", [seeds.a.potId]);
+    expect(aRecipes.rowCount).toBe(0);
+    expect(aPots.rowCount).toBe(0);
+    const bPot = await pool.query<{ recipe_id: string | null; name_snapshot: string }>(
+      "SELECT recipe_id, name_snapshot FROM pots WHERE id = $1",
+      [bPotOfARecipe.json().pot.id],
+    );
+    expect(bPot.rows).toEqual([{ recipe_id: null, name_snapshot: "Person A's adobo" }]);
+    const bShare = await pool.query<{ pot_id: string | null; entry_kind: string }>(
+      "SELECT pot_id, entry_kind FROM food_entries WHERE user_id = $1 AND entry_kind = 'pot'",
+      [ids.b],
+    );
+    expect(bShare.rows).toEqual([{ pot_id: null, entry_kind: "pot" }]);
+  });
+
+  it("deletes a kitchen whose only member deletes their account", async () => {
+    const before = await pool.query("SELECT id FROM kitchens");
+    expect(before.rowCount).toBe(2);
+
+    expect((await request(cookies.a, "DELETE", "/api/me", { confirmation: "DELETE" })).statusCode).toBe(204);
+
+    const after = await pool.query<{ name: string }>("SELECT name FROM kitchens");
+    expect(after.rows).toEqual([{ name: "Kitchen of Person B" }]);
+  });
+
   async function signIn(person: { email: string; password: string }): Promise<string> {
     const response = await app.inject({
       method: "POST",
@@ -258,19 +344,43 @@ describe("export my data and delete account", () => {
         consumedAt: "2026-09-09T11:00:00.000Z",
       }),
     ];
-    for (const step of steps) {
+    const kitchen = await request(cookie, "POST", "/api/household", { clientId: randomUUID(), name: `Kitchen of ${displayName}` });
+    const invite = await request(cookie, "POST", "/api/household/invites", { clientId: randomUUID() });
+    const recipe = await request(cookie, "POST", "/api/recipes", {
+      clientId: randomUUID(),
+      name: `${displayName}'s adobo`,
+      servings: 4,
+      totalGrams: 800,
+      ingredients: [{ foodId: food.foodId, servingId: food.servingId, quantity: 5 }],
+    });
+    const recipeId = recipe.json().recipe?.id as string;
+    const pot = await request(cookie, "POST", "/api/pots", { clientId: randomUUID(), recipeId, cookedGrams: 750 });
+    const potId = pot.json().pot?.id as string;
+    const dismissal = await request(cookie, "POST", `/api/pots/${potId}/dismiss`);
+    const weighIn = await request(cookie, "POST", "/api/weigh-ins", { clientId: randomUUID(), localDate: "2026-09-09", weightKg: 70 });
+    for (const step of [...steps, kitchen, invite, recipe, pot, dismissal, weighIn]) {
       expect(step.statusCode, step.body).toBe(200);
     }
+    // A check-in needs a week of weigh-ins through the route, so it is written directly.
+    await pool.query(
+      `INSERT INTO weekly_check_ins (user_id, week_start, choice, previous_target_kcal, new_target_kcal)
+       VALUES ($1, DATE '2026-09-07', 'keep', 2000, 2000)`,
+      [userId],
+    );
     await pool.query(
       `INSERT INTO verification (identifier, value, expires_at)
        VALUES ($1, $2, NOW() + INTERVAL '1 hour')`,
       [`reset-password:${randomUUID()}`, userId],
     );
+    return { recipeId, potId };
   }
 
+  /** Rows in `table` that point at the person through any of its user columns. */
   async function rowsFor(userId: string, table: string): Promise<number> {
+    const columns = tablesPointingAtUser.find((entry) => entry.name === table)?.columns ?? ["user_id"];
+    const where = columns.map((column) => `"${column}" = $1`).join(" OR ");
     const result = await pool.query<{ count: string }>(
-      `SELECT count(*)::text AS count FROM "${table}" WHERE user_id = $1`,
+      `SELECT count(*)::text AS count FROM "${table}" WHERE ${where}`,
       [userId],
     );
     return Number(result.rows[0]?.count ?? 0);
@@ -282,6 +392,8 @@ describe("export my data and delete account", () => {
     return counts;
   }
 });
+
+type Seed = { recipeId: string; potId: string };
 
 async function insertChickenFixture(pool: Pool): Promise<{ foodId: string; servingId: string }> {
   const foodId = randomUUID();

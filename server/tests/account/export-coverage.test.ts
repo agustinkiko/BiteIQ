@@ -1,15 +1,10 @@
-import { getTableName, is } from "drizzle-orm";
-import { PgTable, getTableConfig } from "drizzle-orm/pg-core";
+import { getTableName } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
-import * as schema from "../../src/db/schema/index.js";
 import { exportSections, tablesNotExported } from "../../src/modules/account/exportSections.js";
+import { tablesPointingAtUser } from "./userTables.js";
 
-const tablesWithUserId = Object.values(schema)
-  .filter((value): value is PgTable => is(value, PgTable))
-  .filter((table) => getTableConfig(table).columns.some((column) => column.name === "user_id"))
-  .map(getTableName)
-  .sort();
+const tablesWithUserId = tablesPointingAtUser.map((table) => table.name);
 
 const exported = exportSections.flatMap((section) => section.tables.map(getTableName));
 const skipped = tablesNotExported.map((entry) => getTableName(entry.table));
@@ -18,6 +13,7 @@ describe("export coverage", () => {
   it("finds the person's tables in the schema", () => {
     expect(tablesWithUserId).toContain("diary_days");
     expect(tablesWithUserId).toContain("session");
+    expect(tablesWithUserId).toContain("kitchen_invites");
   });
 
   it.each(tablesWithUserId)("puts %s in an export section or the not-exported list", (table) => {
