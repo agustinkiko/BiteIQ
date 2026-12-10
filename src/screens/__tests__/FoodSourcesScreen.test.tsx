@@ -1,12 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 
+import { householdRepository } from "@/repositories/householdRepository";
 import { FoodSourcesScreen } from "@/screens/FoodSourcesScreen";
 
-jest.mock("@/auth/authClient", () => ({ authClient: { getCookie: jest.fn(() => "") } }));
+jest.mock("@/auth/authClient", () => ({ authClient: { getCookie: jest.fn(() => ""), useSession: () => ({ data: { user: { id: "sources-user" } } }) } }));
+
+jest.mock("@/repositories/householdRepository", () => ({ householdRepository: { get: jest.fn() } }));
 
 const fetchMock = jest.fn();
-
 function reply(status: number, body: unknown) {
   return { ok: status >= 200 && status < 300, status, json: jest.fn().mockResolvedValue(body) };
 }
@@ -17,6 +19,7 @@ function renderScreen() {
 }
 
 beforeEach(() => {
+  jest.mocked(householdRepository.get).mockResolvedValue(null);
   fetchMock.mockReset();
   global.fetch = fetchMock as unknown as typeof fetch;
 });
@@ -54,4 +57,18 @@ it("offers a retry when the check fails", async () => {
   fetchMock.mockResolvedValueOnce(reply(200, { sources: [] }));
   fireEvent.press(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("No food database on this server")).toBeTruthy();
+});
+
+it("names recipes as a source: your own, or the kitchen's when you have one", async () => {
+  fetchMock.mockResolvedValueOnce(reply(200, { sources: [] }));
+  renderScreen();
+  expect(await screen.findByText("Your recipes")).toBeTruthy();
+});
+
+it("names the kitchen's shared recipes", async () => {
+  jest.mocked(householdRepository.get).mockResolvedValue({ id: "k1", name: "Our kitchen", role: "owner", members: [], recipeCount: 0, openPotCount: 0 } as never);
+  fetchMock.mockResolvedValueOnce(reply(200, { sources: [] }));
+  renderScreen();
+  expect(await screen.findByText("Recipes saved in Our kitchen")).toBeTruthy();
+  expect(screen.getByText("Shared recipes")).toBeTruthy();
 });

@@ -8,6 +8,7 @@ import { Card } from "@/components/Card";
 import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { colors, radius, spacing } from "@/config/theme";
+import { useHousehold } from "@/hooks/useHousehold";
 import { FoodSource, accountRepository } from "@/repositories/accountRepository";
 
 /** Read-only: which food databases this server searches. The server owner sets them. */
@@ -15,12 +16,13 @@ export function FoodSourcesScreen({ navigation }: { navigation: { goBack: () => 
   const query = useQuery({ queryKey: ["foods", "sources"], queryFn: accountRepository.foodSources });
   // TanStack types `data` as any on this TypeScript version.
   const sources: FoodSource[] | undefined = query.data;
+  const { household } = useHousehold();
 
   return (
     <Screen contentStyle={styles.screen}>
       <ScreenTitle title="Food sources" onBack={() => navigation.goBack()} />
       <AppText color={colors.muted}>
-        Search looks first in foods already saved on this server, then in the database below.
+        Search looks in your kitchen's recipes and in foods already saved on this server, then in the database below.
       </AppText>
 
       {query.isError ? (
@@ -46,6 +48,20 @@ export function FoodSourcesScreen({ navigation }: { navigation: { goBack: () => 
           ))}
         </Card>
       )}
+
+      <Card style={styles.list}>
+        <View style={styles.row}>
+          <View style={styles.icon}>
+            <Ionicons name="basket-outline" size={20} color={colors.ink} />
+          </View>
+          <View style={styles.copy}>
+            <AppText weight="700">{household ? "Shared recipes" : "Your recipes"}</AppText>
+            <AppText variant="small" color={colors.muted}>
+              {household ? `Recipes saved in ${household.name}` : "Recipes you save show up in search"}
+            </AppText>
+          </View>
+        </View>
+      </Card>
 
       <AppText variant="small" color={colors.muted}>
         The person who runs this server chooses the food databases.
