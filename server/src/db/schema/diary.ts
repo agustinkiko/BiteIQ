@@ -14,6 +14,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
+import { assistantConnections } from "./assistants.js";
 import { user } from "./auth.js";
 import { foods } from "./foods.js";
 
@@ -72,6 +73,11 @@ export const foodEntries = pgTable(
     }).notNull(),
     nutrientSnapshot: jsonb("nutrient_snapshot").notNull(),
     consumedAt: utcTimestamp("consumed_at").notNull(),
+    /** The assistant that made or last changed this entry, if one did. */
+    assistantConnectionId: uuid("assistant_connection_id").references(
+      () => assistantConnections.id,
+      { onDelete: "set null" },
+    ),
     createdAt: utcTimestamp("created_at").defaultNow().notNull(),
     updatedAt: utcTimestamp("updated_at").defaultNow().notNull(),
   },
