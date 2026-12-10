@@ -41,6 +41,18 @@ export function EstimateBadge() {
   );
 }
 
+/** Marks an entry an assistant made or changed over MCP. */
+export function AssistantBadge({ name }: { name: string }) {
+  return (
+    <View style={[styles.badge, styles.assistant]} accessibilityLabel={`By assistant, ${name}`}>
+      <Ionicons name="sparkles" size={11} color={colors.primaryDeep} />
+      <AppText variant="tiny" weight="700" color={colors.primaryDeep}>
+        By assistant
+      </AppText>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   badge: {
     alignSelf: "flex-start",
@@ -52,5 +64,6 @@ const styles = StyleSheet.create({
     paddingVertical: 3
   },
   verified: { backgroundColor: colors.successSoft },
-  plain: { backgroundColor: colors.surfaceRaised }
+  plain: { backgroundColor: colors.surfaceRaised },
+  assistant: { backgroundColor: colors.primarySoft }
 });

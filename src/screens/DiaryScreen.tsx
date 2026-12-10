@@ -9,7 +9,7 @@ import { PressableScale, Reveal } from "@/components/motion";
 import { ProgressBar } from "@/components/ProgressBar";
 import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
-import { EstimateBadge } from "@/components/SourceBadge";
+import { AssistantBadge, EstimateBadge } from "@/components/SourceBadge";
 import { WeekStrip } from "@/components/WeekStrip";
 import { waterServingMl } from "@/config/defaults";
 import { featureFlags } from "@/config/features";
@@ -240,7 +240,7 @@ function MealSection({
             <Pressable
               key={entry.id}
               accessibilityRole="button"
-              accessibilityLabel={`${entry.foodItem.name}, ${formatServing(entry)}, ${Math.round(entry.foodItem.nutrition.calories)} kcal${meal.pendingSync ? ", not synced" : ""}`}
+              accessibilityLabel={`${entry.foodItem.name}, ${formatServing(entry)}, ${Math.round(entry.foodItem.nutrition.calories)} kcal${meal.byAssistant ? `, by assistant ${meal.byAssistant}` : ""}${meal.pendingSync ? ", not synced" : ""}`}
               // An entry that waits for a connection has no server id yet, so it cannot be edited.
               disabled={meal.pendingSync}
               onPress={() => onEntryPress(meal, entry)}
@@ -256,6 +256,7 @@ function MealSection({
                       {formatServing(entry)}
                     </AppText>
                   )}
+                  {meal.byAssistant ? <AssistantBadge name={meal.byAssistant} /> : null}
                   {meal.pendingSync ? (
                     <View style={styles.waiting}>
                       <Ionicons name="time-outline" size={14} color={colors.subtle} />

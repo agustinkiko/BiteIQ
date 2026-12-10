@@ -44,6 +44,8 @@ type DiaryEntryCommon = {
   consumedAt: string;
   createdAt: string;
   updatedAt: string;
+  /** The assistant that made or last changed this entry. Days cached before phase 9 have none. */
+  assistant?: { connectionId: string; name: string } | null;
 };
 
 /** A food from the database, with the serving and weight that were eaten. */

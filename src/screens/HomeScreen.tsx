@@ -13,6 +13,7 @@ import { PressableScale, Reveal } from "@/components/motion";
 import { ProgressBar } from "@/components/ProgressBar";
 import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
+import { AssistantBadge } from "@/components/SourceBadge";
 import { waterServingMl } from "@/config/defaults";
 import { DEVELOPMENT_PREVIEW, featureFlags } from "@/config/features";
 import { colors, dataColors, gradients, radius, spacing } from "@/config/theme";
@@ -253,6 +254,7 @@ function MealCard({
   const entries = meals.flatMap((meal) => meal.entries);
   const calories = entries.reduce((sum, entry) => sum + entry.foodItem.nutrition.calories, 0);
   const waiting = meals.some((meal) => meal.pendingSync);
+  const assistant = meals.find((meal) => meal.byAssistant)?.byAssistant;
   return (
     <PressableScale accessibilityRole="button" accessibilityLabel={`${label}, add food`} onPress={onPress} pressedScale={0.98}>
       <Card style={styles.mealCard}>
@@ -261,6 +263,7 @@ function MealCard({
           <AppText variant="small" color={colors.muted} numberOfLines={1}>
             {entries.length ? entries.map((entry) => entry.foodItem.name).join(", ") : "Not logged yet"}
           </AppText>
+          {assistant ? <AssistantBadge name={assistant} /> : null}
         </View>
         {entries.length ? (
           <View style={styles.mealEnd}>

@@ -394,6 +394,7 @@ function mapDiaryEntry(entry: DiaryDay["entries"][number]): Meal {
     mealType: entry.mealType,
     capturedWith: quickAdd ? "quick" : "search",
     capturedAt: entry.consumedAt,
+    ...(entry.assistant ? { byAssistant: entry.assistant.name } : {}),
     entries: [
       {
         id: entry.id,

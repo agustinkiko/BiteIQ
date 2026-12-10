@@ -78,6 +78,14 @@ beforeEach(() => {
   setMeals([breakfast]);
 });
 
+it("marks an entry an assistant made", () => {
+  setMeals([{ ...breakfast, byAssistant: "Claude" }, { ...breakfast, id: "meal-2", entries: [{ ...breakfast.entries[0]!, id: "entry-3" }] }]);
+  renderDiary();
+  expect(screen.getAllByLabelText("By assistant, Claude")).toHaveLength(2);
+  expect(screen.getAllByText("By assistant")).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: /Greek yogurt, 2%.*by assistant Claude/ })).toHaveLength(1);
+});
+
 it("shows the month and eaten, target and left", () => {
   renderDiary();
   expect(screen.getByText("September")).toBeTruthy();

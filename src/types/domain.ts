@@ -340,6 +340,8 @@ export type Meal = {
   notes?: string;
   /** Saved on this device while offline. The server does not have it yet. */
   pendingSync?: boolean;
+  /** The name of the assistant that made or last changed it, over MCP. */
+  byAssistant?: string;
 };
 
 export type ExerciseKind = "cardio" | "strength";
