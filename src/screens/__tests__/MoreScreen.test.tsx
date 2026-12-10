@@ -111,9 +111,10 @@ it("orders the rows as on C5: Household, Goals, Nutrition, Assistants, Food sour
   renderMore();
   await screen.findByText("Connect an AI assistant");
   const titles = ["Household", "Goals", "Nutrition", "Assistants", "Food sources"];
-  const order = screen.UNSAFE_root.findAll((node) => typeof node.props.children === "string" && titles.includes(node.props.children))
-    .map((node) => node.props.children as string)
-    .filter((title, index, all) => all.indexOf(title) === index);
+  const seen: string[] = screen.UNSAFE_root
+    .findAll((node: { props: { children?: unknown } }) => typeof node.props.children === "string" && titles.includes(node.props.children))
+    .map((node: { props: { children?: unknown } }) => String(node.props.children));
+  const order = seen.filter((title, index) => seen.indexOf(title) === index);
   expect(order).toEqual(titles);
 });
 
