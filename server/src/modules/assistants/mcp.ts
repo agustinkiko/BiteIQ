@@ -5,6 +5,7 @@ import type { NutritionProviderRegistry } from "../../providers/nutrition/types.
 import { createDiaryRepository } from "../diary/repository.js";
 import { createFoodRepository } from "../foods/repository.js";
 import { createGoalsRepository } from "../goals/repository.js";
+import { createWeightRepository } from "../weight/repository.js";
 import { assistantUrls } from "./oauth.js";
 import { createAssistantsRepository } from "./repository.js";
 import { callTool, toolListing, TOOLS, type ToolContext } from "./tools.js";
@@ -45,6 +46,7 @@ export const mcpRoutes: FastifyPluginAsync<McpRoutesOptions> = async (app, optio
   const diary = createDiaryRepository(options.db);
   const foods = createFoodRepository(options.db);
   const goals = createGoalsRepository(options.db);
+  const weight = createWeightRepository(options.db);
 
   app.post("/api/mcp", async (request, reply) => {
     const token = bearerToken(request.headers.authorization);
@@ -62,6 +64,7 @@ export const mcpRoutes: FastifyPluginAsync<McpRoutesOptions> = async (app, optio
       diary,
       foods,
       goals,
+      weight,
       assistants,
       providers: options.providers,
       log: request.log,
@@ -133,7 +136,9 @@ async function handleMessage(
     case "ping":
       return rpcResult(id, {});
     case "tools/list":
-      return rpcResult(id, { tools: toolListing() });
+      return rpcResult(id, {
+        tools: toolListing(await context.assistants.effectiveScopes(context.connection)),
+      });
     case "tools/call": {
       const definition = TOOLS.find((tool) => tool.name === params.name);
       if (!definition) return rpcError(id, -32602, `Unknown tool: ${String(params.name)}.`);

@@ -322,7 +322,7 @@ describe("assistants over MCP", () => {
     expect((await token({ ...form, client_secret: confidential.client_secret! })).statusCode).toBe(200);
   });
 
-  it("answers initialize and lists the tools, without a weight tool yet", async () => {
+  it("answers initialize and lists the tools, with read_weight only once weight access is given", async () => {
     const { accessToken } = await connect(users.jo, ["diary:read", "meals:write"]);
     const init = await mcp(accessToken, "initialize", {
       protocolVersion: "2025-06-18",
@@ -349,8 +349,140 @@ describe("assistants over MCP", () => {
     ]);
     expect(names.some((name) => name.includes("weight"))).toBe(false);
 
-    const unknown = await mcp(accessToken, "tools/call", { name: "read_weight", arguments: {} });
+    const unknown = await mcp(accessToken, "tools/call", { name: "read_mood", arguments: {} });
     expect(unknown.json().error).toMatchObject({ code: -32602 });
+  });
+
+  it("refuses read_weight without weight access, then reads weigh-ins and the trend after Allow", async () => {
+    await putGoal(users.jo);
+    const { accessToken } = await connect(users.jo, ["diary:read", "meals:write"]);
+    for (const [localDate, weightKg] of [["2026-11-20", 80.4], ["2026-11-24", 79.8], ["2026-11-27", 79.5]] as const) {
+      const saved = await asPerson(users.jo, "POST", "/api/weigh-ins", { clientId: randomUUID(), localDate, weightKg });
+      expect(saved.statusCode).toBe(200);
+    }
+    const listed = async () =>
+      ((await mcp(accessToken, "tools/list")).json().result.tools as { name: string }[]).map((tool) => tool.name);
+
+    const refused = await callTool(accessToken, "read_weight", { from: "2026-11-01", to: "2026-11-30" });
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]!.text).toContain("read your weight");
+    const [refusal] = await activity(users.jo);
+    expect(refusal).toMatchObject({ outcome: "refused", summary: "Refused: read weight" });
+
+    const blocked = await asPerson(users.jo, "POST", `/api/assistants/activity/${refusal!.id}/allow`);
+    expect(blocked.statusCode).toBe(409);
+    expect(blocked.json().error.message).toBe('Turn on "Read my weight" on Assistants first.');
+
+    // The M3 switch alone sets the maximum. This assistant still needs Allow.
+    await asPerson(users.jo, "PUT", "/api/assistants/access", {
+      allowedScopes: ["diary:read", "meals:write", "weight:read"],
+    });
+    expect(await listed()).not.toContain("read_weight");
+    expect((await asPerson(users.jo, "POST", `/api/assistants/activity/${refusal!.id}/allow`)).statusCode).toBe(200);
+    expect(await listed()).toContain("read_weight");
+
+    const read = await callTool(accessToken, "read_weight", { from: "2026-11-01", to: "2026-11-30" });
+    expect(read.isError).toBe(false);
+    expect(read.structuredContent).toMatchObject({
+      from: "2026-11-01",
+      to: "2026-11-30",
+      display_unit: "kg",
+      weigh_ins: [
+        { date: "2026-11-20", weight_kg: 80.4 },
+        { date: "2026-11-24", weight_kg: 79.8 },
+        { date: "2026-11-27", weight_kg: 79.5 },
+      ],
+      latest_trend: { date: expect.any(String), trend_kg: expect.any(Number) },
+    });
+    const [readRow] = await activity(users.jo);
+    expect(readRow).toMatchObject({ outcome: "read", summary: "Read weight, Sun, Nov 1 to Mon, Nov 30", detail: "3 weigh-ins" });
+    expect((await callTool(accessToken, "read_weight", { from: "2025-01-01", to: "2026-11-30" })).isError).toBe(true);
+
+    // Turning the switch off on M3 hides the tool again.
+    await asPerson(users.jo, "PUT", "/api/assistants/access", { allowedScopes: ["diary:read", "meals:write"] });
+    expect(await listed()).not.toContain("read_weight");
+    expect((await callTool(accessToken, "read_weight")).isError).toBe(true);
+  });
+
+  it("edits and deletes pot shares and recipe portions by phase 5's rules, and Undo keeps the pot right", async () => {
+    await startKitchen(users.jo);
+    const token = (await asPerson(users.jo, "POST", "/api/household/invites", { clientId: randomUUID() })).json().invite.token as string;
+    expect((await asPerson(users.sam, "POST", "/api/household/join", { token })).statusCode).toBe(200);
+    const recipe = await asPerson(users.jo, "POST", "/api/recipes", {
+      clientId: randomUUID(),
+      name: "Chicken stew",
+      servings: 4,
+      totalGrams: 600,
+      ingredients: [{ foodId: await chickenId(pool), servingId: await chickenServingId(pool), quantity: 6 }],
+    });
+    expect(recipe.statusCode).toBe(200);
+    const recipeId = recipe.json().recipe.id as string;
+    const pot = await asPerson(users.jo, "POST", "/api/pots", { clientId: randomUUID(), recipeId, cookedGrams: 500 });
+    const potId = pot.json().pot.id as string;
+    const potTaken = async () => (await asPerson(users.jo, "GET", `/api/pots/${potId}`)).json().pot.takenGrams as string;
+    const share = (person: Person, grams: number) =>
+      asPerson(person, "POST", "/api/diary/2026-11-24/pot-shares", {
+        clientId: randomUUID(), potId, grams, mealType: "dinner", consumedAt: DINNER_AT,
+      });
+    expect((await share(users.jo, 200)).statusCode).toBe(200);
+    expect((await share(users.sam, 250)).statusCode).toBe(200);
+    const { accessToken } = await connect(users.jo, ["diary:read", "meals:write"]);
+
+    const day = await callTool(accessToken, "read_diary_day", { date: "2026-11-24" });
+    const potEntry = (day.structuredContent as { meals: { dinner: { entry_id: string; kind: string; amount: string }[] } })
+      .meals.dinner[0]!;
+    expect(potEntry).toMatchObject({ kind: "pot", amount: "200 g", name: "Chicken stew" });
+    const storedShare = (await diary(users.jo, "2026-11-24")).entries.find((entry) => entry.id === potEntry.entry_id)!;
+
+    // Sam has 250 g, so Jo's share can grow to 250 g at most.
+    const tooMuch = await callTool(accessToken, "edit_entry", { entry_id: potEntry.entry_id, grams: 400 });
+    expect(tooMuch).toMatchObject({ isError: true, content: [{ text: "Only 250 g is left in the pot." }] });
+    const byCalories = await callTool(accessToken, "edit_entry", { entry_id: potEntry.entry_id, calories: 100 });
+    expect(byCalories.isError).toBe(true);
+
+    const smaller = await callTool(accessToken, "edit_entry", { entry_id: potEntry.entry_id, grams: 100 });
+    expect(smaller.isError).toBe(false);
+    expect(await potTaken()).toBe("350.0000");
+    const [edit] = await activity(users.jo);
+    expect(edit).toMatchObject({ summary: "Changed chicken stew to 100 g", canUndo: true });
+
+    // Sam takes what Jo gave back. Undo would need 200 g, and only 100 g is left.
+    const samMore = await share(users.sam, 150);
+    expect(await potTaken()).toBe("500.0000");
+    const short = await asPerson(users.jo, "POST", `/api/assistants/activity/${edit!.id}/undo`);
+    expect(short.statusCode).toBe(409);
+    expect(short.json().error.message).toBe("The shared pot no longer has enough left to put this share back.");
+    expect((await activity(users.jo))[0]).toMatchObject({ id: edit!.id, undoneAt: null });
+
+    const samEntryId = (samMore.json().diary.entries as { id: string; consumedGrams: string }[])
+      .find((entry) => entry.consumedGrams === "150.0000")!.id;
+    expect((await asPerson(users.sam, "DELETE", `/api/diary/entries/${samEntryId}`)).statusCode).toBe(200);
+    expect((await asPerson(users.jo, "POST", `/api/assistants/activity/${edit!.id}/undo`)).statusCode).toBe(200);
+    expect(await potTaken()).toBe("450.0000");
+    expect((await diary(users.jo, "2026-11-24")).entries).toMatchObject([
+      { id: potEntry.entry_id, consumedGrams: "200.0000", calorieSnapshot: storedShare.calorieSnapshot },
+    ]);
+
+    // Deleting a share gives its grams back. Undo takes them again.
+    const deleted = await callTool(accessToken, "delete_entry", { entry_id: potEntry.entry_id });
+    expect(deleted.isError).toBe(false);
+    expect(await potTaken()).toBe("250.0000");
+    const [deletion] = await activity(users.jo);
+    expect((await asPerson(users.jo, "POST", `/api/assistants/activity/${deletion!.id}/undo`)).statusCode).toBe(200);
+    expect(await potTaken()).toBe("450.0000");
+
+    // A recipe portion scales by grams, and Undo puts it back exactly.
+    const portion = await asPerson(users.jo, "POST", "/api/diary/2026-11-25/recipe-portions", {
+      clientId: randomUUID(), recipeId, grams: 150, mealType: "lunch", consumedAt: "2026-11-25T04:00:00.000Z",
+    });
+    const portionEntry = (portion.json().diary.entries as { id: string; calorieSnapshot: string; updatedAt: string }[])[0]!;
+    const grown = await callTool(accessToken, "edit_entry", { entry_id: portionEntry.id, grams: 300 });
+    expect(grown.structuredContent).toMatchObject({ changed: true, calories: Math.round(Number(portionEntry.calorieSnapshot) * 2) });
+    const [portionEdit] = await activity(users.jo);
+    expect((await asPerson(users.jo, "POST", `/api/assistants/activity/${portionEdit!.id}/undo`)).statusCode).toBe(200);
+    expect((await diary(users.jo, "2026-11-25")).entries).toMatchObject([
+      { id: portionEntry.id, consumedGrams: "150.0000", calorieSnapshot: portionEntry.calorieSnapshot },
+    ]);
   });
 
   it("logs a food for the person, marks it as the assistant's, and undoes it once", async () => {
@@ -488,6 +620,29 @@ describe("assistants over MCP", () => {
     const goal = (await asPerson(users.jo, "GET", "/api/goals")).json().goal;
     expect(goal).toMatchObject({ calorieTargetKcal: "2100.000", isManualCalorieTarget: true });
 
+    // Saved the way the Goals screen and an accepted check-in save a typed
+    // target. The Adaptive switch stays as the person left it.
+    const adaptiveBefore = (await asPerson(users.jo, "GET", "/api/goals")).json().goal.adaptiveTarget as boolean;
+    const again = await callTool(accessToken, "set_calorie_target", { calories: 1950 });
+    expect(again.isError).toBe(false);
+    expect((await asPerson(users.jo, "GET", "/api/goals")).json().goal).toMatchObject({
+      calorieTargetKcal: "1950.000",
+      isManualCalorieTarget: true,
+      targetMode: "percentage",
+      adaptiveTarget: adaptiveBefore,
+    });
+    // A weigh-in after the change moves the goal's weight. Undo keeps it.
+    const weighed = await asPerson(users.jo, "POST", "/api/weigh-ins", {
+      clientId: randomUUID(), localDate: todayIn("Asia/Manila"), weightKg: 78.9,
+    });
+    expect(weighed.statusCode).toBe(200);
+    const [again1] = await activity(users.jo);
+    expect((await asPerson(users.jo, "POST", `/api/assistants/activity/${again1!.id}/undo`)).statusCode).toBe(200);
+    expect((await asPerson(users.jo, "GET", "/api/goals")).json().goal).toMatchObject({
+      calorieTargetKcal: "2100.000",
+      currentWeightKg: "78.900",
+    });
+
     const tooLow = await callTool(accessToken, "set_calorie_target", { calories: 900 });
     expect(tooLow.isError).toBe(true);
   });
@@ -547,6 +702,11 @@ describe("assistants over MCP", () => {
     expect(statuses.slice(0, 30).every((status) => status === 201)).toBe(true);
     expect(statuses[30]).toBe(429);
   });
+
+  async function startKitchen(person: Person) {
+    const response = await asPerson(person, "POST", "/api/household", { clientId: randomUUID() });
+    expect(response.statusCode).toBe(200);
+  }
 
   async function putGoal(person: Person) {
     const response = await asPerson(person, "PUT", "/api/goals", {
@@ -625,6 +785,19 @@ async function insertChicken(pool: Pool): Promise<void> {
       [foodId, nutrientId, amount],
     );
   }
+}
+
+const DINNER_AT = "2026-11-24T11:00:00.000Z";
+
+function todayIn(timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+async function chickenServingId(pool: Pool): Promise<string> {
+  const result = await pool.query<{ id: string }>(
+    "select s.id from food_servings s join foods f on f.id = s.food_id where f.name = 'Chicken Test Food'",
+  );
+  return result.rows[0]!.id;
 }
 
 async function chickenId(pool: Pool): Promise<string> {

@@ -24,6 +24,8 @@ import {
   foodServings,
   foods,
   nutrientDefinitions,
+  pots,
+  recipes,
   userGoals,
   userProfiles,
 } from "../../db/schema/index.js";
@@ -79,7 +81,8 @@ export interface EntryActor {
   record: (transaction: DiaryTransaction, change: EntryChange) => Promise<void>;
 }
 
-export type RevertResult = "reverted" | "already_undone" | "changed_since";
+/** `pot_short`: the entry was a pot share and the pot no longer has its grams left. */
+export type RevertResult = "reverted" | "already_undone" | "changed_since" | "pot_short";
 
 export interface DailyTotal {
   localDate: string;
@@ -213,6 +216,7 @@ export function createDiaryRepository(db: BiteIqDatabase) {
       userId: string,
       entryId: string,
       input: UpdatePortionInput,
+      actor?: EntryActor,
     ): Promise<DiaryDayDto | null> {
       return replaceEntry(db, userId, entryId, input, async (transaction, existing) => {
         if (
@@ -239,7 +243,7 @@ export function createDiaryRepository(db: BiteIqDatabase) {
           },
           { recipeId: existing.recipeId, potId: existing.potId },
         );
-      });
+      }, actor);
     },
 
     async updateEntry(
@@ -340,6 +344,7 @@ export function createDiaryRepository(db: BiteIqDatabase) {
     ): Promise<RevertResult> {
       const ownerId = authenticatedUserIdSchema.parse(userId);
       const id = z.string().uuid().parse(revert.entryId);
+      let refusal: "changed_since" | "pot_short" = "changed_since";
       return db.transaction(async (transaction) => {
         if (!(await claim(transaction))) return "already_undone";
         await advisoryLock(transaction, `diary-entry:${id}`);
@@ -368,9 +373,13 @@ export function createDiaryRepository(db: BiteIqDatabase) {
             .delete(foodEntries)
             .where(and(eq(foodEntries.id, id), eq(foodEntries.userId, ownerId)));
         } else {
-          const row = storedEntryFromSnapshot(revert.restore);
+          const row = await withLiveReferences(transaction, storedEntryFromSnapshot(revert.restore));
           if (row.userId !== ownerId || row.id !== id) {
             throw new Error("REVERT_OWNER_MISMATCH");
+          }
+          if (row.potId && row.consumedGrams && !(await potHasRoom(transaction, row.potId, row.consumedGrams, id))) {
+            refusal = "pot_short";
+            transaction.rollback();
           }
           if (current) {
             await transaction
@@ -392,7 +401,7 @@ export function createDiaryRepository(db: BiteIqDatabase) {
         }
         return "reverted" as const;
       }).catch((error: unknown) => {
-        if (isRollback(error)) return "changed_since" as const;
+        if (isRollback(error)) return refusal;
         throw error;
       });
     },
@@ -1182,6 +1191,43 @@ function storedEntryFromSnapshot(snapshot: EntrySnapshot): StoredEntry {
     createdAt: new Date(snapshot.createdAt),
     updatedAt: new Date(snapshot.updatedAt),
   };
+}
+
+/**
+ * A snapshot can name a food, recipe or pot deleted since. Their foreign keys
+ * set the entry's column to null on delete, so the restored entry does too.
+ */
+async function withLiveReferences(
+  transaction: DiaryTransaction,
+  row: StoredEntry,
+): Promise<StoredEntry> {
+  const exists = async (table: typeof foods | typeof recipes | typeof pots, id: string | null) => {
+    if (!id) return null;
+    const found = await transaction.execute(sql`select 1 from ${table} where ${table.id} = ${id}`);
+    return found.rows.length > 0 ? id : null;
+  };
+  return {
+    ...row,
+    foodId: await exists(foods, row.foodId),
+    recipeId: await exists(recipes, row.recipeId ?? null),
+    potId: await exists(pots, row.potId ?? null),
+  };
+}
+
+/** Locks the pot and says whether `grams` still fit, leaving out the entry being put back. */
+async function potHasRoom(
+  transaction: DiaryTransaction,
+  potId: string,
+  grams: string,
+  exceptEntryId: string,
+): Promise<boolean> {
+  const result = await transaction.execute<{ cooked_grams: string }>(
+    sql`select ${pots.cookedGrams}::text as cooked_grams from ${pots} where ${pots.id} = ${potId} for update`,
+  );
+  const pot = result.rows[0];
+  if (!pot) return true;
+  const left = new Decimal(pot.cooked_grams).minus(await potTakenGrams(transaction, potId, exceptEntryId));
+  return new Decimal(grams).lte(left);
 }
 
 function isRollback(error: unknown): boolean {

@@ -509,10 +509,14 @@ export function createAssistantsRepository(db: BiteIqDatabase) {
         if (!goal || goal.updatedAt.toISOString() !== change.after.updatedAt) {
           transaction.rollback();
         }
+        // Only what the tool changed goes back. Weigh-ins move currentWeightKg
+        // and the person owns the Adaptive switch; both keep today's value.
         await transaction
           .update(userGoals)
           .set({
             ...change.before,
+            currentWeightKg: goal.currentWeightKg,
+            adaptiveTarget: goal.adaptiveTarget,
             createdAt: new Date(change.before.createdAt),
             updatedAt: new Date(change.before.updatedAt),
           })

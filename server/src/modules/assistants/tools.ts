@@ -26,7 +26,10 @@ import type { CanonicalFood, FoodRepository } from "../foods/repository.js";
 import { searchFoods } from "../foods/routes.js";
 import { calculateGoal } from "../goals/calculator.js";
 import { saveGoal, withWarnings, type GoalsRepository } from "../goals/repository.js";
-import { calculationInput, storedGoalAsInput } from "../goals/routes.js";
+import { calculationInput } from "../goals/routes.js";
+import { ownTargetGoalInput } from "../weight/checkIn.js";
+import { addDays } from "../weight/dates.js";
+import type { WeightRepository } from "../weight/repository.js";
 import {
   goalSnapshot,
   type AssistantsRepository,
@@ -40,6 +43,7 @@ export interface ToolContext {
   diary: DiaryRepository;
   foods: FoodRepository;
   goals: GoalsRepository;
+  weight: WeightRepository;
   assistants: AssistantsRepository;
   providers: NutritionProviderRegistry;
   log: FastifyBaseLogger;
@@ -57,6 +61,8 @@ interface Tool<Input> {
   /** How a refusal reads on M5, after "Refused: ". */
   refusedAction: string;
   readOnly: boolean;
+  /** Left out of tools/list until the connection has the scope. */
+  listedOnlyWhenGranted?: boolean;
   input: z.ZodType<Input>;
   run: (context: ToolContext, input: Input) => Promise<unknown>;
 }
@@ -258,13 +264,13 @@ const editEntry = tool({
   name: "edit_entry",
   title: "Edit an entry",
   description:
-    "Change a logged entry: the grams of a food, the meal, or the calories and name of a quick add. Get entry ids from read_diary_day.",
+    "Change a logged entry: the grams or meal of a food, recipe portion or pot share, or the calories and name of a quick add. A pot share can only grow by what is left in the pot. Get entry ids from read_diary_day.",
   scope: "meals:write",
   refusedAction: "edit meals",
   readOnly: false,
   input: z.object({
     entry_id: z.string().uuid(),
-    grams: z.number().positive().max(5000).optional().describe("New weight, for a food entry."),
+    grams: z.number().positive().max(5000).optional().describe("New weight, for a food, recipe portion or pot share."),
     meal: mealField.optional(),
     calories: z.number().positive().max(20000).optional().describe("New calories, for a quick add."),
     name: z.string().trim().min(1).max(80).optional().describe("New name, for a quick add."),
@@ -304,7 +310,32 @@ const editEntry = tool({
     }
 
     if (input.calories !== undefined || input.name !== undefined) {
-      throw new ToolError("Only a quick add has its own calories and name. Change the grams of a food.");
+      throw new ToolError("Only a quick add has its own calories and name. Change the grams instead.");
+    }
+
+    if (entry.kind === "recipe" || entry.kind === "pot") {
+      const grams = input.grams ?? Number(entry.consumedGrams);
+      const what = input.grams === undefined
+        ? `Moved ${entry.foodNameSnapshot.toLowerCase()} to ${meal}`
+        : `Changed ${entry.foodNameSnapshot.toLowerCase()} to ${round1(grams)} g`;
+      let changedCalories = before;
+      const day = await diaryCall(() =>
+        context.diary.updatePortion(
+          userId,
+          entry.id,
+          { grams, mealType: meal, consumedAt: entry.consumedAt },
+          {
+            connectionId: context.connection.id,
+            record: async (transaction, change) => {
+              changedCalories = round0(change.after?.calorieSnapshot ?? "0");
+              await actor(context, "edit_entry", what, `${meal}, ${signedKcal(changedCalories - before)}`)
+                .record(transaction, change);
+            },
+          },
+        ),
+      );
+      if (!day) throw new ToolError("That entry was not found.");
+      return { changed: true, calories: changedCalories, day: diaryDayResult(day) };
     }
     if (!entry.foodId) throw new ToolError("This food is no longer in the database. Delete the entry and log it again.");
     const food = await context.foods.getFoodById(entry.foodId);
@@ -353,7 +384,7 @@ const editEntry = tool({
 const deleteEntry = tool({
   name: "delete_entry",
   title: "Delete an entry",
-  description: "Remove a logged entry. The person can undo it in OpenBowl.",
+  description: "Remove a logged entry. Deleting a pot share gives its grams back to the pot. The person can undo it in OpenBowl.",
   scope: "meals:write",
   refusedAction: "delete meals",
   readOnly: false,
@@ -406,7 +437,7 @@ const setCalorieTarget = tool({
   name: "set_calorie_target",
   title: "Change the calorie target",
   description:
-    "Set the person's own daily calorie target. Macro targets follow their current split. A target below the safe minimum is refused; the person must set it in the app.",
+    "Set the person's own daily calorie target, the way typing it on the Goals screen does. Macro targets keep their current percentage split. The Adaptive switch is left as it is. A target that would add a new warning is refused; the person must set it in the app.",
   scope: "goals:write",
   refusedAction: "change goal",
   readOnly: false,
@@ -425,10 +456,7 @@ const setCalorieTarget = tool({
         .limit(1)
         .for("update");
       if (!stored) throw new ToolError("The person has no goal yet. They set one in the app.");
-      const goalInput = {
-        ...storedGoalAsInput(withWarnings(stored)),
-        manualCalorieTargetKcal: input.calories,
-      };
+      const goalInput = ownTargetGoalInput(withWarnings(stored), input.calories);
       let calculated;
       try {
         calculated = calculateGoal(calculationInput(profile, goalInput, context.now()));
@@ -464,8 +492,50 @@ const setCalorieTarget = tool({
   },
 });
 
-// "weight:read" exists as a scope and an M3 switch, but weigh-ins arrive with
-// the weekly check-in (phase 6). Its read_weight tool joins this list then.
+const readWeight = tool({
+  name: "read_weight",
+  title: "Read weight",
+  description:
+    "Weigh-ins in a date range of up to 366 days (default: the last 30 days), in kg, and the latest trend weight with its change over 7 days. The trend smooths day-to-day swings; use it for progress. display_unit says whether the person reads kg or lb.",
+  scope: "weight:read",
+  refusedAction: "read weight",
+  readOnly: true,
+  listedOnlyWhenGranted: true,
+  input: z.object({
+    from: localDateSchema.describe("First day, YYYY-MM-DD. Default: 29 days before `to`.").optional(),
+    to: localDateSchema.describe("Last day, YYYY-MM-DD. Default: today.").optional(),
+  }).strict(),
+  async run(context, input) {
+    const userId = context.connection.userId;
+    const profile = await context.goals.getProfile(userId);
+    if (!profile) throw new ToolError("The person has not finished setting up OpenBowl.");
+    const to = input.to ?? localDateOf(context.now(), profile.timezone);
+    const from = input.from ?? addDays(to, -29);
+    const span = daysBetween(from, to);
+    if (span < 0) throw new ToolError("`from` must be on or before `to`.");
+    if (span >= 366) throw new ToolError("Ask for 366 days or fewer.");
+    const [weighIns, latest] = await Promise.all([
+      context.weight.listWeighIns(userId, { from, to }),
+      context.weight.latestTrend(userId),
+    ]);
+    await logRead(context, "read_weight", `Read weight, ${formatDate(from)} to ${formatDate(to)}`,
+      weighIns.length === 0 ? "no weigh-ins" : `${weighIns.length} ${weighIns.length === 1 ? "weigh-in" : "weigh-ins"}`);
+    return {
+      from,
+      to,
+      display_unit: profile.measurementSystem === "imperial" ? "lb" : "kg",
+      weigh_ins: weighIns.map((weighIn) => ({ date: weighIn.localDate, weight_kg: round1(weighIn.weightKg) })),
+      latest_trend: latest
+        ? {
+            date: latest.localDate,
+            trend_kg: round1(latest.trendKg),
+            change_kg_7d: latest.changeKg7d === null ? null : round1(latest.changeKg7d),
+          }
+        : null,
+    };
+  },
+});
+
 export const TOOLS: Tool<never>[] = [
   readDiaryDay,
   dailyTotals,
@@ -476,10 +546,14 @@ export const TOOLS: Tool<never>[] = [
   deleteEntry,
   readGoals,
   setCalorieTarget,
+  readWeight,
 ] as unknown as Tool<never>[];
 
-export function toolListing() {
-  return TOOLS.map((definition) => {
+/** The tools this connection sees. A refused tool stays listed so M5 can offer Allow. */
+export function toolListing(scopes: readonly AssistantScope[]) {
+  return TOOLS.filter(
+    (definition) => !definition.listedOnlyWhenGranted || scopes.includes(definition.scope),
+  ).map((definition) => {
     const inputSchema: Record<string, unknown> = { ...z.toJSONSchema(definition.input, { io: "input" }) };
     delete inputSchema.$schema;
     return {

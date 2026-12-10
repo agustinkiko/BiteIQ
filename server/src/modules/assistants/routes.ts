@@ -96,6 +96,13 @@ export const assistantsRoutes: FastifyPluginAsync<AssistantsRoutesOptions> = asy
           (transaction) => repository.claimUndo(transaction, user.id, id),
         )
       : await repository.revertGoal(user.id, id, change);
+    if (result === "pot_short") {
+      throw new ApiError(
+        409,
+        ErrorCode.UNDO_CONFLICT,
+        "The shared pot no longer has enough left to put this share back.",
+      );
+    }
     if (result === "changed_since") {
       throw new ApiError(
         409,
