@@ -21,16 +21,23 @@ import { FoodDetailScreen } from "@/screens/FoodDetailScreen";
 import { FoodSearchScreen } from "@/screens/FoodSearchScreen";
 import { GoalsScreen } from "@/screens/GoalsScreen";
 import { HomeScreen } from "@/screens/HomeScreen";
+import { HouseholdScreen } from "@/screens/HouseholdScreen";
+import { JoinKitchenScreen } from "@/screens/JoinKitchenScreen";
 import { MealDetailScreen } from "@/screens/MealDetailScreen";
 import { MoreScreen } from "@/screens/MoreScreen";
+import { NewPotScreen } from "@/screens/NewPotScreen";
+import { NewRecipeScreen } from "@/screens/NewRecipeScreen";
 import { NutritionScreen } from "@/screens/NutritionScreen";
 import { OnboardingScreen } from "@/screens/OnboardingScreen";
+import { PotShareScreen } from "@/screens/PotShareScreen";
 import { ProgressScreen } from "@/screens/ProgressScreen";
 import { QuickAddScreen } from "@/screens/QuickAddScreen";
+import { RecipePortionScreen } from "@/screens/RecipePortionScreen";
+import { RecipesScreen } from "@/screens/RecipesScreen";
 import { SettingsScreen } from "@/screens/SettingsScreen";
 import { todayKey } from "@/services/dates";
+import { mealTypeForNow } from "@/services/meals";
 import { useAppStore } from "@/store/useAppStore";
-import { MealType } from "@/types/domain";
 import { MainTabParamList, RootStackParamList } from "@/types/navigation";
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -57,6 +64,13 @@ export function AppNavigator() {
       <Stack.Screen name="Nutrition" component={NutritionScreen} />
       {featureFlags.exercise.enabled ? <Stack.Screen name="Exercise" component={ExerciseScreen} /> : null}
       <Stack.Screen name="Goals" component={GoalsScreen} />
+      <Stack.Screen name="Household" component={HouseholdScreen} />
+      <Stack.Screen name="JoinKitchen" component={JoinKitchenScreen} />
+      <Stack.Screen name="Recipes" component={RecipesScreen} />
+      <Stack.Screen name="NewRecipe" component={NewRecipeScreen} />
+      <Stack.Screen name="RecipePortion" component={RecipePortionScreen} />
+      <Stack.Screen name="NewPot" component={NewPotScreen} />
+      <Stack.Screen name="PotShare" component={PotShareScreen} />
       {featureFlags.naturalLanguageAi.enabled ? <Stack.Screen name="Assistant" component={AssistantScreen} /> : null}
       {featureFlags.aiProviderConfig.enabled ? <Stack.Screen name="Settings" component={SettingsScreen} /> : null}
     </Stack.Navigator>
@@ -116,14 +130,6 @@ function openLogging(navigation: any) {
     mealType,
     date
   });
-}
-
-function mealTypeForNow(): MealType {
-  const hour = new Date().getHours();
-  if (hour < 10) return "breakfast";
-  if (hour < 15) return "lunch";
-  if (hour < 21) return "dinner";
-  return "snack";
 }
 
 /** Line icons, as in the design; the current tab tints to the brand color. */
