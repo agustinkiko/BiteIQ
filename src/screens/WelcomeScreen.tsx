@@ -18,9 +18,7 @@ type Props = {
   onSignIn: () => void;
 };
 
-// Penpot lists shared pots and learned targets here. Those need phases 5 and
-// 6, so the list names what works today.
-const promises = ["A private diary for every meal", "Your own calorie and protein target", "No ads, no data selling"];
+const promises = ["Log your share of a shared pot", "Targets that learn your real burn", "No ads, no data selling"];
 
 /** F1.1: the first screen for someone who is signed out. */
 export function WelcomeScreen({ methods, onCreateAccount, onSignIn }: Props) {
@@ -34,7 +32,7 @@ export function WelcomeScreen({ methods, onCreateAccount, onSignIn }: Props) {
           Cook together. Track on your own terms.
         </AppText>
         <AppText color={colors.onSunsetMuted}>
-          Log what you eat in a few taps. Everyone keeps their own goals and a private diary.
+          Share recipes and pots with your household. Everyone keeps their own goals and a private diary.
         </AppText>
         <View style={styles.list}>
           {promises.map((promise) => (

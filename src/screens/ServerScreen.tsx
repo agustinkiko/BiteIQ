@@ -94,7 +94,7 @@ export function ServerScreen({
         selected
         icon="server-outline"
         title="On my own server"
-        body="Your diary syncs to a server you run, and nowhere else."
+        body="Sync and households, on a server you run."
         tag="Free · open source"
       />
       <Option icon="cloud-outline" title="OpenBowl hosted" body="We run it for you. Photo AI included. Leave any time." tag="Later" />

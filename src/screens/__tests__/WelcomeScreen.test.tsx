@@ -24,10 +24,11 @@ it("says a private server takes no sign-ups and offers only sign-in", () => {
   expect(onSignIn).toHaveBeenCalledTimes(1);
 });
 
-it("promises only what works today", () => {
+it("shows the board's promises, which all work now", () => {
   render(<WelcomeScreen onCreateAccount={jest.fn()} onSignIn={jest.fn()} />);
 
-  expect(screen.queryByText(/shared pot/i)).toBeNull();
-  expect(screen.queryByText(/real burn/i)).toBeNull();
+  expect(screen.getByText("Share recipes and pots with your household. Everyone keeps their own goals and a private diary.")).toBeTruthy();
+  expect(screen.getByText("Log your share of a shared pot")).toBeTruthy();
+  expect(screen.getByText("Targets that learn your real burn")).toBeTruthy();
   expect(screen.getByText("No ads, no data selling")).toBeTruthy();
 });

@@ -27,6 +27,13 @@ it("keeps the phone and hosted choices greyed as later", () => {
   expect(screen.getByText("Free · open source")).toBeTruthy();
 });
 
+it("names only what a server does today: sync and households", () => {
+  renderScreen("web");
+
+  expect(screen.getByText("Sync and households, on a server you run.")).toBeTruthy();
+  expect(screen.queryByText(/MCP|AI model/)).toBeNull();
+});
+
 describe("on the web", () => {
   it("names this page's server and sends the person to their own server's page", () => {
     const props = renderScreen("web");

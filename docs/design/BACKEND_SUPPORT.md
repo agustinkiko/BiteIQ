@@ -73,6 +73,8 @@ route that does not exist.
 | **New here? Create an account** | C1 | `POST /api/auth/sign-up/email` | Live |
 | **Change server**, **Connect to my server** | C1, M1 | `GET /api/health/ready` on the new server (native app). The web app names its own server and opens the other server's page. | Live |
 | "On this phone", "OpenBowl hosted" | M1 | None | Later |
+| "MCP and your own AI model" in the "On my own server" text | M1 | No MCP endpoint, no AI settings. The app says "Sync and households" for now. | Phases 8, 9 |
+| "Move later with one export file" | M1 | No export | Phase 7 |
 
 ## Flow 3: Log food by search
 
