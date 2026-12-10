@@ -284,3 +284,38 @@ it("shows a failed edit without closing the entry", async () => {
   expect((await screen.findByRole("alert")).props.children).toBe("Reconnect to edit or delete this entry.");
   expect(navigation.goBack).not.toHaveBeenCalled();
 });
+
+it("records a scanned barcode on the entry and credits Open Food Facts", async () => {
+  const drink: DatabaseFood = {
+    ...chicken,
+    id: "off-oat-drink",
+    name: "Oat drink, barista",
+    source: "openfoodfacts",
+    dataQuality: "community",
+    nutritionBasisUnit: "ml",
+    per100g: { calories: 59, proteinGrams: 1, carbGrams: 6.6, fatGrams: 3 },
+    servings: [{ id: "100ml", label: "100 ml", grams: 100, unit: "ml", isDefault: true }, { id: "glass", label: "1 glass", grams: 250 }]
+  };
+  useAppStore.setState({ cachedFoods: { [drink.id]: drink } });
+  jest.mocked(foodRepository.get).mockResolvedValue(drink);
+  renderDetail({ foodId: drink.id, capture: "barcode", mealType: "snack" });
+
+  expect(await screen.findByText("Open data from Open Food Facts (ODbL)")).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText("Amount"), "250");
+  // 250 ml at 59 kcal per 100 ml.
+  fireEvent.press(screen.getByRole("button", { name: "Add to snacks · 148 kcal" }));
+
+  await waitFor(() => expect(createEntry).toHaveBeenCalledTimes(1));
+  expect(createEntry.mock.calls[0][0]).toMatchObject({ foodId: drink.id, servingId: "100ml", quantity: 2.5, captureMethod: "barcode" });
+});
+
+it("sends no capture method for a food found by search", async () => {
+  renderDetail();
+  await screen.findByText("USDA FoodData Central · verified");
+
+  fireEvent.press(screen.getByRole("button", { name: "Add to dinner · 165 kcal" }));
+
+  await waitFor(() => expect(createEntry).toHaveBeenCalledTimes(1));
+  expect(createEntry.mock.calls[0][0]).not.toHaveProperty("captureMethod");
+  expect(screen.queryByText("Open data from Open Food Facts (ODbL)")).toBeNull();
+});

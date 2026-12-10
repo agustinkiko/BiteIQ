@@ -1,15 +1,18 @@
-import { asc, eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 
 import type { BiteIqDatabase } from "../../db/client.js";
 import {
   account,
+  aiSettings,
   dailyNutritionSummaries,
   diaryDays,
   foodEntries,
+  foods,
   kitchenInvites,
   kitchenMembers,
   kitchens,
+  mealPhotos,
   potDismissals,
   pots,
   recipeIngredients,
@@ -18,6 +21,7 @@ import {
   user,
   userGoals,
   userProfiles,
+  usualPortions,
   weeklyCheckIns,
   weighIns,
 } from "../../db/schema/index.js";
@@ -49,6 +53,9 @@ export const exportSections: readonly ExportSection[] = [
   { name: "potDismissals", tables: [potDismissals], read: readPotDismissals },
   { name: "weighIns", tables: [weighIns], read: readWeighIns },
   { name: "weeklyCheckIns", tables: [weeklyCheckIns], read: readWeeklyCheckIns },
+  { name: "aiSettings", tables: [aiSettings], read: readAiSettings },
+  { name: "usualPortions", tables: [usualPortions], read: readUsualPortions },
+  { name: "mealPhotos", tables: [mealPhotos], read: readMealPhotos },
 ];
 
 export const tablesNotExported: readonly { table: PgTable; reason: string }[] = [
@@ -213,4 +220,60 @@ async function readWeeklyCheckIns(db: BiteIqDatabase, userId: string) {
     .where(eq(weeklyCheckIns.userId, userId))
     .orderBy(asc(weeklyCheckIns.weekStart));
   return rows.map(withoutUserId);
+}
+
+/** How photos are read, without the API key: its ciphertext and last 4 characters stay on the server. */
+async function readAiSettings(db: BiteIqDatabase, userId: string) {
+  const [settings] = await db.select().from(aiSettings).where(eq(aiSettings.userId, userId));
+  if (!settings) return null;
+  return {
+    mode: settings.mode,
+    provider: settings.provider,
+    baseUrl: settings.baseUrl,
+    model: settings.model,
+    keySaved: settings.apiKeyCiphertext !== null,
+    photoRetention: settings.photoRetention,
+    createdAt: settings.createdAt,
+    updatedAt: settings.updatedAt,
+  };
+}
+
+/** The grams the person usually eats of a food, learned when they fixed an AI guess. */
+async function readUsualPortions(db: BiteIqDatabase, userId: string) {
+  return db
+    .select({
+      foodId: usualPortions.foodId,
+      foodName: foods.name,
+      grams: usualPortions.grams,
+      updatedAt: usualPortions.updatedAt,
+    })
+    .from(usualPortions)
+    .innerJoin(foods, eq(foods.id, usualPortions.foodId))
+    .where(eq(usualPortions.userId, userId))
+    .orderBy(asc(foods.name));
+}
+
+/**
+ * Each meal photo with what the AI read and its thumbnail (a small JPEG, as
+ * base64). The full-size photo, kept only on "30 days" or "Forever", is left
+ * out: the export is one JSON file built in memory, and a year of full photos
+ * could make it hundreds of megabytes. `photoKept` says whether one exists.
+ */
+async function readMealPhotos(db: BiteIqDatabase, userId: string) {
+  const rows = await db
+    .select({
+      id: mealPhotos.id,
+      clientId: mealPhotos.clientId,
+      kind: mealPhotos.kind,
+      mealType: mealPhotos.mealType,
+      reading: mealPhotos.reading,
+      thumbnail: mealPhotos.thumbnail,
+      photoKept: sql<boolean>`${mealPhotos.image} is not null`,
+      loggedAt: mealPhotos.loggedAt,
+      createdAt: mealPhotos.createdAt,
+    })
+    .from(mealPhotos)
+    .where(eq(mealPhotos.userId, userId))
+    .orderBy(asc(mealPhotos.createdAt));
+  return rows.map(({ thumbnail, ...photo }) => ({ ...photo, thumbnailJpegBase64: thumbnail.toString("base64") }));
 }

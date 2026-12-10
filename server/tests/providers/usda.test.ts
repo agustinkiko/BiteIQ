@@ -457,37 +457,37 @@ describe("USDA nutrition provider", () => {
 });
 
 describe("nutrition provider registry", () => {
-  it("registers USDA and the development provider outside production", () => {
+  it("registers USDA, Open Food Facts and the development provider outside production", () => {
     const registry = createNutritionRegistry({
       nodeEnv: "development",
       usdaApiKey: apiKey,
     });
 
-    expect(registry.list().map((provider) => provider.id)).toEqual(["usda", "development"]);
+    expect(registry.list().map((provider) => provider.id)).toEqual(["usda", "openfoodfacts", "development"]);
     expect(registry.get("usda")?.id).toBe("usda");
   });
 
-  it("registers only USDA in production", () => {
+  it("registers only USDA and Open Food Facts in production", () => {
     const registry = createNutritionRegistry({
       nodeEnv: "production",
       usdaApiKey: apiKey,
     });
 
-    expect(registry.list().map((provider) => provider.id)).toEqual(["usda"]);
+    expect(registry.list().map((provider) => provider.id)).toEqual(["usda", "openfoodfacts"]);
     expect(registry.get("development")).toBeUndefined();
   });
 
   it("keeps development available when USDA is not configured", () => {
     const registry = createNutritionRegistry({ nodeEnv: "development" });
 
-    expect(registry.list().map((provider) => provider.id)).toEqual(["development"]);
+    expect(registry.list().map((provider) => provider.id)).toEqual(["openfoodfacts", "development"]);
     expect(registry.get("usda")).toBeUndefined();
   });
 
-  it("has no nutrition providers in production when USDA is not configured", () => {
+  it("has only the barcode lookup in production when USDA is not configured", () => {
     const registry = createNutritionRegistry({ nodeEnv: "production" });
 
-    expect(registry.list()).toEqual([]);
+    expect(registry.list().map((provider) => provider.id)).toEqual(["openfoodfacts"]);
     expect(registry.get("usda")).toBeUndefined();
   });
 });

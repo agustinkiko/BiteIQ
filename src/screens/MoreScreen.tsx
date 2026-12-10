@@ -13,7 +13,9 @@ import { DEVELOPMENT_PREVIEW, featureFlags } from "@/config/features";
 import { colors, radius, spacing } from "@/config/theme";
 import { EXPORT_FAILED_MESSAGE, EXPORT_SAVED_MESSAGE, ExportState, useExportData } from "@/hooks/useExportData";
 import { useHousehold } from "@/hooks/useHousehold";
+import { useAiSettings } from "@/hooks/usePhotoLogging";
 import { FoodSource, accountRepository } from "@/repositories/accountRepository";
+import { AiSettings } from "@/repositories/aiRepository";
 import { profileRepository } from "@/repositories/profileRepository";
 import { todayKey } from "@/services/dates";
 import { canSaveFiles } from "@/services/download";
@@ -38,7 +40,6 @@ export function MoreScreen({ navigation }: { navigation: any }) {
   const user = useAppStore((state) => state.user);
   const serverStateUserId = useAppStore((state) => state.serverStateUserId);
   const goal = useAppStore((state) => state.goal);
-  const providerConfig = useAppStore((state) => state.providerConfig);
   const selectedDate = useAppStore((state) => state.selectedDate);
   const profileQuery = useQuery({
     queryKey: ["profile", serverStateUserId],
@@ -51,13 +52,8 @@ export function MoreScreen({ navigation }: { navigation: any }) {
     enabled: Boolean(serverStateUserId)
   });
   const units = profileQuery.data?.measurementSystem;
+  const aiSettings = useAiSettings().data;
   const { household, isError: householdError } = useHousehold();
-  const capturePreviewEnabled =
-    featureFlags.mealPhoto.enabled ||
-    featureFlags.barcode.enabled ||
-    featureFlags.label.enabled ||
-    featureFlags.voice.enabled ||
-    featureFlags.naturalLanguageAi.enabled;
 
   const tracking: Row[] = [
     {
@@ -71,6 +67,7 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       onPress: () => navigation.navigate("Household")
     },
     { icon: "flag-outline", title: "Goals", detail: goalSummary(goal, units), onPress: () => navigation.navigate("Goals") },
+    { icon: "camera-outline", title: "AI for photos", detail: aiSummary(aiSettings), onPress: () => navigation.navigate("AiSettings") },
     {
       icon: "pie-chart-outline",
       title: "Nutrition",
@@ -97,18 +94,6 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       ...(canSaveFiles ? { onPress: () => void exportData.start() } : {})
     },
     { icon: "trash-outline", title: "Delete account", detail: "Removes everything, right away", onPress: () => navigation.navigate("DeleteAccount") }
-  ];
-
-  const previews: Row[] = [
-    ...(featureFlags.naturalLanguageAi.enabled
-      ? [{ icon: "sparkles-outline" as const, title: "Assistant", detail: DEVELOPMENT_PREVIEW, onPress: () => navigation.navigate("Assistant") }]
-      : []),
-    ...(capturePreviewEnabled
-      ? [{ icon: "camera-outline" as const, title: "AI capture", detail: DEVELOPMENT_PREVIEW, onPress: () => navigation.navigate("AddMeal") }]
-      : []),
-    ...(featureFlags.aiProviderConfig.enabled
-      ? [{ icon: "settings-outline" as const, title: "AI provider", detail: `${DEVELOPMENT_PREVIEW} • ${providerConfig.label} • ${providerConfig.modelName}`, onPress: () => navigation.navigate("Settings") }]
-      : [])
   ];
 
   async function handleSignOut() {
@@ -147,7 +132,6 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       <RowCard rows={tracking} />
       <RowCard rows={data} />
       {exportData.state.kind === "failed" ? <AppText accessibilityRole="alert" color={colors.danger}>{EXPORT_FAILED_MESSAGE}</AppText> : null}
-      {previews.length ? <RowCard rows={previews} /> : null}
 
       <View style={styles.footer}>
         <AppText weight="700">No ads. No data selling.</AppText>
@@ -165,6 +149,13 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       </View>
     </Screen>
   );
+}
+
+/** "Off", "OpenRouter, with your own key", or what is missing. */
+function aiSummary(settings: AiSettings | undefined): string {
+  if (!settings) return "Photo logging";
+  if (settings.mode === "off") return "Off";
+  return settings.connectionLabel ?? "Not finished. Tap to set it up";
 }
 
 function exportDetail(state: ExportState): string {

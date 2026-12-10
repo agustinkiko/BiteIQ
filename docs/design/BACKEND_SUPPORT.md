@@ -33,13 +33,15 @@ grep -rnoE "app\.(get|post|put|patch|delete|all)\(\s*\"[^\"]+" src --include=*.t
 | Diary | `GET /api/diary/:date`, `POST /api/diary/:date/entries`, `PATCH /api/diary/entries/:id`, `DELETE /api/diary/entries/:id` |
 | Quick add | `POST /api/diary/:date/quick-add`, `PATCH /api/diary/quick-add/:id` |
 | Copy | `POST /api/diary/:date/copy`, `GET /api/diary/:date/previous-meals` |
-| Foods | `GET /api/foods/search`, `GET /api/foods/:id`, `GET /api/foods/usual`, `GET /api/foods/cooking-fats`, `GET /api/foods/sources` |
+| Foods | `GET /api/foods/search`, `GET /api/foods/:id`, `GET /api/foods/usual`, `GET /api/foods/cooking-fats`, `GET /api/foods/sources`, `GET /api/foods/barcode/:code` |
 | Household | `GET /api/household`, `POST /api/household`, `POST /api/household/invites`, `POST /api/household/invites/preview`, `POST /api/household/join`, `POST /api/household/leave`, `DELETE /api/household/members/:userId` |
 | Recipes | `GET /api/recipes`, `POST /api/recipes`, `GET /api/recipes/:id`, `DELETE /api/recipes/:id` |
 | Pots | `GET /api/pots`, `POST /api/pots`, `GET /api/pots/:id`, `POST /api/pots/:id/dismiss` |
 | Recipe and pot entries | `POST /api/diary/:date/recipe-portions`, `POST /api/diary/:date/pot-shares`, `PATCH /api/diary/portions/:id` |
 | Weigh-ins | `GET /api/weigh-ins?from=&to=`, `POST /api/weigh-ins`, `PATCH /api/weigh-ins/:id`, `DELETE /api/weigh-ins/:id`, `GET /api/weight/trend?from=&to=` |
 | Weekly check-in | `GET /api/check-ins/current`, `POST /api/check-ins/current`, `PUT /api/goals/adaptive` |
+| AI for photos | `GET /api/ai/settings`, `PUT /api/ai/settings`, `POST /api/ai/test`, `PUT /api/ai/usual-portions` |
+| Photos | `POST /api/photos/read`, `POST /api/photos/words`, `GET /api/photos/:id/thumbnail`, `DELETE /api/photos/:id` |
 
 The live web build hides every unfinished feature. `deploy/web.Dockerfile`
 sets `EXPO_PUBLIC_ENABLE_PREVIEWS=false`, so no live button calls a
@@ -85,12 +87,12 @@ route that does not exist.
 | "After a few days" tip | E1 | None | App only |
 | "Cooked with?" chips | B4 | `GET /api/foods/cooking-fats`. The fat is a second diary entry. | Live |
 | **Quick add** | B3, E1, E2 | `POST /api/diary/:date/quick-add`. The entry has `kind: "quick_add"`. | Live |
-| **Quick add** from a photo | P7, P9 | Same route. The screens wait for photo logging. | Phase 8 |
+| **Quick add** from a photo | P3, P7, P8, P9 | `POST /api/diary/:date/quick-add` | Live |
 | **Create it as a recipe**, **Recipes** | E2, B3 | `GET /api/recipes`, `POST /api/recipes`, then `POST /api/diary/:date/recipe-portions` | Live |
 | Search is down, **Try search again** | E4 | `GET /api/foods/usual` still answers | Live |
 | Offline queue, "Not synced" | E3 | `clientId` on create makes a retry safe, for a food and for a quick add | Live |
 | "Shared pots update when you reconnect" note | E3 | `GET /api/pots`. A pot share is never queued offline. | Live |
-| **Barcode** | B3, P10 | No barcode lookup | Phase 8 |
+| **Barcode** | B3, P10 | `GET /api/foods/barcode/:code` looks the code up in Open Food Facts once, then serves it from the foods table | Live |
 | **Repeat Monday's** | B2 | `GET /api/diary/:date/previous-meals`, then `POST /api/diary/:date/copy` with `mealType` | Live |
 
 A search with fewer than 3 letters returns the foods you logged most
@@ -183,7 +185,7 @@ How the numbers are made:
 | Food sources | C5 | Read only: `GET /api/foods/sources` for the database, plus the kitchen's recipes. No settings route. | Live |
 | **Export my data**, File ready | C5 | `GET /api/me/export`: one JSON file, 10 a minute | Live |
 | **Delete account**, Confirm | C5 | `DELETE /api/me` with DELETE or the email, 10 a minute. It deletes right away, so the app has no "Scheduled" step. A kitchen passes to the member who joined first. | Live |
-| AI for photos | C5, M2 | No AI settings | Phase 8 |
+| AI for photos | C5, M2 | `GET /api/ai/settings`, `PUT /api/ai/settings`, `POST /api/ai/test`. The key is encrypted and never returned. | Live |
 | Assistants | C5, M3 | No MCP endpoint | Phase 9 |
 | Manage plan, billing | Flow map only | None | Later |
 
@@ -191,19 +193,25 @@ How the numbers are made:
 
 | Step or button | Board | Server | Status |
 |---|---|---|---|
-| **Snap** in the tab bar | All main tabs | No photo reading. The app shows **Log** with a plus sign until phase 8. | Phase 8 |
-| Camera, **Add words**, modes | P2 | No upload or AI route | Phase 8 |
-| Reading your plate | P3 | No photo reading | Phase 8 |
-| Check it, **Add to lunch**, cooking fat question | P4 | No photo reading | Phase 8 |
-| Fix an item, **Update** | P5 | No photo reading | Phase 8 |
-| Logged, **Undo**, "Noted: your rice is usually 180 g" | P6 | No usual portions | Phase 8 |
-| Not sure, **Tell me in words** | P7 | No AI route | Phase 8 |
-| Offline photos | P8 | No photo queue | Phase 8 |
-| No AI on this server | P9 | No AI settings | Phase 8 |
-| Barcode and label | P10 | No barcode lookup | Phase 8 |
+| **Snap** in the tab bar | All main tabs | `GET /api/ai/settings` picks the camera or P9 | Live |
+| Camera, **Add words**, modes | P2 | `POST /api/photos/read` with the shrunk photo and the words | Live |
+| Reading your plate, **Cancel** | P3 | `POST /api/photos/read`. Errors: 409 `AI_NOT_SET_UP`, 502 `AI_PROVIDER_FAILED`, 429 `RATE_LIMITED`. | Live |
+| Check it, **Add to lunch**, cooking fat question | P4 | `POST /api/diary/:date/entries`, one per food, with `captureMethod` and `photoId`. The fat is its own entry. | Live |
+| **Retake photo** | P4 | `DELETE /api/photos/:id` | Live |
+| Fix an item, **Update** | P5 | `GET /api/foods/search` for other foods | Live |
+| Logged, **Undo** | P6 | `DELETE /api/diary/entries/:id` for each food | Live |
+| "Noted: your rice is usually 180 g" | P6 | `PUT /api/ai/usual-portions` | Live |
+| Photo thumbnail on Today | P6 | `GET /api/photos/:id/thumbnail` | Live |
+| Not sure, **Tell me in words** | P7 | `POST /api/photos/words` | Live |
+| Offline photos | P8 | The app keeps up to 5 photos, then `POST /api/photos/read` with the same `clientId` | Live |
+| No AI on this server | P9 | `GET /api/ai/settings` | Live |
+| Barcode | P10 | `GET /api/foods/barcode/:code`. 404 `BARCODE_NOT_FOUND` when Open Food Facts does not know it. | Live |
+| **Scan the label** | P10 | `POST /api/photos/read` with `kind: "label"` makes a new food | Live |
 
 Phase 8 supports any AI provider with your own key: OpenRouter,
-Anthropic, OpenAI, or an OpenAI-compatible server such as Ollama.
+Anthropic, OpenAI, or an OpenAI-compatible server such as Ollama. The
+model gets the shrunk photo with location removed, the meal name, the
+person's words and usual portions, and nothing else.
 
 ## Flow 10: Assistants (MCP)
 
@@ -218,13 +226,12 @@ Anthropic, OpenAI, or an OpenAI-compatible server such as Ollama.
 Penpot has 42 phone screens. To count them, run
 `ls docs/design/penpot | grep -vcE "^(Flow|Tokens)"`.
 
-- **19 screens need only live routes:** B4, B5, C2, C3, C4, E1, E2, E3,
-  E4, F1.4, F1.5, F1.6, F1.6b, F1.7, F1.8 and H1 to H4.
-- **6 screens work in part:** B1, B2, B3, C1, C5 and F1.1. The tables
-  above name the part that waits. On C5 only AI for photos and
-  Assistants wait.
-- **17 screens wait for phases 8 to 10:** F1.2, F1.3, M1 to M5 and P1 to
+- **32 screens need only live routes:** B2, B3, B4, B5, C2, C3, C4, E1,
+  E2, E3, E4, F1.4, F1.5, F1.6, F1.6b, F1.7, F1.8, H1 to H4, M2 and P1 to
   P10.
+- **4 screens work in part:** B1, C1, C5 and F1.1. The tables above name
+  the part that waits. On C5 only Assistants waits.
+- **6 screens wait for phases 9 and 10:** F1.2, F1.3, M1 and M3 to M5.
 
-The tab bar on B2, C2, C5, E1 and E3 shows **Snap** (phase 8). The app
-shows **Log** in its place until phase 8 ships. **Progress** is live.
+The tab bar on B2, C2, C5, E1 and E3 shows **Snap** and **Progress**. Both
+are live.

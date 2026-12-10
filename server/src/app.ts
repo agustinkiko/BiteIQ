@@ -14,6 +14,8 @@ import { requireUser, setAuthenticatedUser } from "./auth/guard.js";
 import type { BiteIqDatabase } from "./db/client.js";
 import { ApiError, ErrorCode, registerErrorHandler } from "./errors.js";
 import { accountRoutes } from "./modules/account/routes.js";
+import { aiRoutes } from "./modules/ai/routes.js";
+import { createSecretBox } from "./modules/ai/secretBox.js";
 import { diaryRoutes } from "./modules/diary/routes.js";
 import { foodRoutes } from "./modules/foods/routes.js";
 import { goalsRoutes } from "./modules/goals/routes.js";
@@ -30,6 +32,16 @@ export type BuildAppOptions = {
   checkDatabaseHealth?: () => Promise<void>;
   clientOrigins?: string[];
   googleSignIn?: boolean;
+  ai?: AppAiOptions;
+};
+
+export type AppAiOptions = {
+  /** The server's AUTH_SECRET. Provider API keys are encrypted with a key derived from it. */
+  secret?: string;
+  /** Tests pass a fake provider here. */
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+  readsPerMinute?: number;
 };
 
 const bodyLimit = 64 * 1024;
@@ -44,6 +56,16 @@ const redactedLogPaths = [
   "cookie",
   "providerKey",
   "diaryContent",
+  "apiKey",
+  "*.apiKey",
+  "apiKeyCiphertext",
+  "*.apiKeyCiphertext",
+  "image",
+  "*.image",
+  "thumbnail",
+  "*.thumbnail",
+  "req.headers['x-api-key']",
+  "headers['x-api-key']",
   "headers.authorization",
   "headers.cookie",
   "headers['x-usda-api-key']",
@@ -161,6 +183,15 @@ export async function buildApp(
       providers: options.nutritionProviders,
     });
     await app.register(diaryRoutes, { db: options.db });
+    const ai = options.ai ?? {};
+    await app.register(aiRoutes, {
+      db: options.db,
+      providers: options.nutritionProviders,
+      secretBox: ai.secret ? createSecretBox(ai.secret) : null,
+      ...(ai.fetch ? { fetch: ai.fetch } : {}),
+      ...(ai.timeoutMs ? { timeoutMs: ai.timeoutMs } : {}),
+      ...(ai.readsPerMinute ? { readsPerMinute: ai.readsPerMinute } : {}),
+    });
     await app.register(householdRoutes, { db: options.db });
     await app.register(recipesRoutes, { db: options.db });
     await app.register(weightRoutes, { db: options.db });

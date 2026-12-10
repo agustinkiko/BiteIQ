@@ -9,6 +9,7 @@ import { clearSignedOutSessionData, clearUserSessionData } from "@/auth/sessionC
 import { LoginScreen } from "@/screens/LoginScreen";
 import { useAppStore } from "@/store/useAppStore";
 import { useOfflineStore } from "@/store/useOfflineStore";
+import { usePhotoQueue } from "@/store/usePhotoQueue";
 
 jest.mock("expo-secure-store", () => ({
   getItem: jest.fn(() => null),
@@ -114,8 +115,15 @@ describe("AuthGate", () => {
       serverStateUserId: userA,
       logs: {
         "2026-09-08": { date: "2026-09-08", meals: [], waterMl: 720, exercises: [] }
-      },
-      chatMessages: [{ id: "chat-a", role: "user", content: "private", createdAt: "2026-09-08T00:00:00.000Z" }]
+      }
+    });
+    usePhotoQueue.setState({
+      photosByUser: {
+        [userA]: [{
+          clientId: "photo-a", userId: userA, date: "2026-09-08", mealType: "lunch",
+          thumbnail: "private", createdAt: "2026-09-08T00:00:00.000Z", status: "waiting"
+        }]
+      }
     });
     useOfflineStore.setState({
       cachedDays: {
@@ -131,6 +139,7 @@ describe("AuthGate", () => {
     });
     const queryClient = new QueryClient();
     queryClient.setQueryData(["diary", userA, "2026-09-08"], { private: true });
+    queryClient.setQueryData(["ai", userA, "settings"], { mode: "own_key", keyLast4: "abcd" });
 
     renderWithQuery(
       <AuthGate useSession={() => signedOut} signedOutFallback={<Text>Signed out</Text>}>
@@ -141,7 +150,8 @@ describe("AuthGate", () => {
 
     await waitFor(() => expect(useAppStore.getState().serverStateUserId).toBeUndefined());
     expect(useAppStore.getState().logs).toEqual({});
-    expect(useAppStore.getState().chatMessages).toEqual([]);
+    expect(usePhotoQueue.getState().photosByUser).toEqual({});
+    expect(queryClient.getQueryData(["ai", userA, "settings"])).toBeUndefined();
     expect(useOfflineStore.getState().cachedDays[userA]).toBeUndefined();
     expect(queryClient.getQueryData(["diary", userA, "2026-09-08"])).toBeUndefined();
   });

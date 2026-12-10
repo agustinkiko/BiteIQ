@@ -11,34 +11,6 @@ export type ProvenanceSource =
   | "manual_entry"
   | "assistant_reasoning";
 
-export type AITask =
-  | "ocrExtraction"
-  | "barcodeInterpretation"
-  | "mealPhotoRecognition"
-  | "nutritionLabelParsing"
-  | "naturalLanguageMealParsing"
-  | "portionEstimation"
-  | "nutritionEstimation"
-  | "assistantChatReasoning";
-
-export type ProviderType = "mock" | "local-codex" | "local-claude" | "hosted";
-
-export type RetryPolicy = {
-  maxAttempts: number;
-  backoffMs: number;
-};
-
-export type ModelProviderConfig = {
-  id: string;
-  providerType: ProviderType;
-  label: string;
-  baseUrl: string;
-  modelName: string;
-  timeoutMs: number;
-  retryPolicy: RetryPolicy;
-  enabledTasks: AITask[];
-};
-
 export type Sex = "female" | "male" | "unspecified";
 
 export type User = {
@@ -309,31 +281,7 @@ export type MealEntry = {
   notes?: string;
 };
 
-export type AIInference = {
-  id: string;
-  task: AITask;
-  providerId: string;
-  modelName: string;
-  confidence: number;
-  summary: string;
-  clarifyingQuestions: string[];
-  createdAt: string;
-};
-
-export type CorrectionFeedback = {
-  id: string;
-  mealId: string;
-  field: string;
-  previousValue: string | number;
-  correctedValue: string | number;
-  createdAt: string;
-};
-
-/**
- * A logged group of food in one diary slot. AI captures produce a multi-entry
- * meal carrying an `inference`; a food picked from the database produces a
- * single-entry meal with no inference.
- */
+/** A logged group of food in one diary slot. Server diary entries are one food each. */
 export type Meal = {
   id: string;
   title: string;
@@ -341,8 +289,8 @@ export type Meal = {
   capturedWith: CaptureMode;
   capturedAt: string;
   entries: MealEntry[];
-  inference?: AIInference;
-  photoUri?: string;
+  /** The checked meal photo this food came from. */
+  photoId?: string;
   notes?: string;
   /** Saved on this device while offline. The server does not have it yet. */
   pendingSync?: boolean;
@@ -373,11 +321,4 @@ export type RecentFood = {
   foodId: string;
   useCount: number;
   lastUsedAt: string;
-};
-
-export type ChatMessage = {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  createdAt: string;
 };

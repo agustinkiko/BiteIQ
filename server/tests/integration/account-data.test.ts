@@ -7,8 +7,10 @@ import { buildApp } from "../../src/app.js";
 import { createAuth } from "../../src/auth/auth.js";
 import { createDb } from "../../src/db/client.js";
 import { exportSections } from "../../src/modules/account/exportSections.js";
+import { SAMPLE_PLATE_JPEG_BASE64 } from "../../src/modules/ai/samplePhoto.js";
 import { createNutritionRegistry } from "../../src/providers/nutrition/registry.js";
 import { tablesPointingAtUser } from "../account/userTables.js";
+import { startFakeAiServer, type FakeAiServer } from "../support/fakeAiServer.js";
 import {
   createIntegrationPool,
   integrationDatabaseUrl,
@@ -26,6 +28,7 @@ const personA = { email: "delete-a@example.test", name: "Delete A", password: "p
 const personB = { email: "delete-b@example.test", name: "Delete B", password: "person b password value" };
 
 const tablesWithUserId = tablesPointingAtUser.map((table) => table.name);
+const aiKey = (displayName: string) => `sk-test-${displayName.replace(/\W/gu, "").toLowerCase()}-key-77c1`;
 
 describe("export my data and delete account", () => {
   const db = createDb(integrationDatabaseUrl);
@@ -36,9 +39,11 @@ describe("export my data and delete account", () => {
   let cookies: { a: string; b: string };
   let food: { foodId: string; servingId: string };
   let seeds: { a: Seed; b: Seed };
+  let fakeAi: FakeAiServer;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     pool = createIntegrationPool();
+    fakeAi = await startFakeAiServer();
   });
 
   beforeEach(async () => {
@@ -49,6 +54,7 @@ describe("export my data and delete account", () => {
       auth,
       db,
       nutritionProviders: createNutritionRegistry({ nodeEnv: "test" }),
+      ai: { secret: "account-data-test-secret-account-data" },
     });
     ids = {
       a: (await auth.api.createUser({ body: personA })).user.id,
@@ -67,6 +73,7 @@ describe("export my data and delete account", () => {
   });
 
   afterAll(async () => {
+    await fakeAi?.close();
     await pool?.end();
     await db.$client.end();
   });
@@ -126,13 +133,34 @@ describe("export my data and delete account", () => {
     expect(file.sections.weighIns).toHaveLength(2);
     expect(file.sections.weighIns[0]).toMatchObject({ localDate: "2026-09-09", weightKg: "70.000" });
     expect(file.sections.weeklyCheckIns).toEqual([expect.objectContaining({ weekStart: "2026-09-07", choice: "keep" })]);
+    expect(file.sections.aiSettings).toEqual({
+      mode: "own_key",
+      provider: "openai_compatible",
+      baseUrl: `${fakeAi.url}/v1`,
+      model: "fake/vision-model",
+      keySaved: true,
+      photoRetention: "30_days",
+      createdAt: expect.any(String),
+      updatedAt: expect.any(String),
+    });
+    expect(file.sections.usualPortions).toEqual([
+      { foodId: food.foodId, foodName: "Chicken Test Food", grams: "200.0000", updatedAt: expect.any(String) },
+    ]);
+    expect(file.sections.mealPhotos).toEqual([
+      expect.objectContaining({ id: seeds.a.photoId, kind: "meal", mealType: "lunch", photoKept: true, loggedAt: null }),
+    ]);
+    // The thumbnail is the person's own photo, as a JPEG.
+    expect(Buffer.from(file.sections.mealPhotos[0].thumbnailJpegBase64, "base64").subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
+    expect(file.sections.mealPhotos[0].reading.items).toHaveLength(3);
+    expect(response.body).not.toContain(aiKey("Person A"));
 
     const secrets = await pool.query<{ secret: string }>(
       `SELECT password AS secret FROM account WHERE user_id = $1
-       UNION ALL SELECT token FROM session WHERE user_id = $1`,
+       UNION ALL SELECT token FROM session WHERE user_id = $1
+       UNION ALL SELECT api_key_ciphertext FROM ai_settings WHERE user_id = $1`,
       [ids.a],
     );
-    expect(secrets.rows.length).toBeGreaterThanOrEqual(2);
+    expect(secrets.rows.length).toBeGreaterThanOrEqual(3);
     for (const { secret } of secrets.rows) {
       expect(response.body).not.toContain(secret);
     }
@@ -141,6 +169,8 @@ describe("export my data and delete account", () => {
     expect(response.body).not.toContain("Person B");
     expect(response.body).not.toContain(seeds.b.recipeId);
     expect(response.body).not.toContain(seeds.b.potId);
+    expect(response.body).not.toContain(seeds.b.photoId);
+    expect(response.body).not.toContain(aiKey("Person B"));
   });
 
   it("needs a signed-in person to export", async () => {
@@ -358,7 +388,25 @@ describe("export my data and delete account", () => {
     const potId = pot.json().pot?.id as string;
     const dismissal = await request(cookie, "POST", `/api/pots/${potId}/dismiss`);
     const weighIn = await request(cookie, "POST", "/api/weigh-ins", { clientId: randomUUID(), localDate: "2026-09-09", weightKg: 70 });
-    for (const step of [...steps, kitchen, invite, recipe, pot, dismissal, weighIn]) {
+    // AI for photos against the fake model: settings with a key, one photo read (kept, not logged), one usual portion.
+    const aiSettings = await request(cookie, "PUT", "/api/ai/settings", {
+      mode: "own_key",
+      provider: "openai_compatible",
+      baseUrl: `${fakeAi.url}/v1`,
+      model: "fake/vision-model",
+      apiKey: aiKey(displayName),
+      photoRetention: "30_days",
+    });
+    const photo = await request(cookie, "POST", "/api/photos/read", {
+      clientId: randomUUID(),
+      kind: "meal",
+      mealType: "lunch",
+      image: SAMPLE_PLATE_JPEG_BASE64,
+      thumbnail: SAMPLE_PLATE_JPEG_BASE64,
+    });
+    const photoId = photo.json().reading?.photoId as string;
+    const usual = await request(cookie, "PUT", "/api/ai/usual-portions", { foodId: food.foodId, grams: 200 });
+    for (const step of [...steps, kitchen, invite, recipe, pot, dismissal, weighIn, aiSettings, photo, usual]) {
       expect(step.statusCode, step.body).toBe(200);
     }
     // A check-in needs a week of weigh-ins through the route, so it is written directly.
@@ -372,7 +420,7 @@ describe("export my data and delete account", () => {
        VALUES ($1, $2, NOW() + INTERVAL '1 hour')`,
       [`reset-password:${randomUUID()}`, userId],
     );
-    return { recipeId, potId };
+    return { recipeId, potId, photoId };
   }
 
   /** Rows in `table` that point at the person through any of its user columns. */
@@ -393,7 +441,7 @@ describe("export my data and delete account", () => {
   }
 });
 
-type Seed = { recipeId: string; potId: string };
+type Seed = { recipeId: string; potId: string; photoId: string };
 
 async function insertChickenFixture(pool: Pool): Promise<{ foodId: string; servingId: string }> {
   const foodId = randomUUID();

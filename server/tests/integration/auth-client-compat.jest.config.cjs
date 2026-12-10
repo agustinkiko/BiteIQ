@@ -8,6 +8,8 @@ module.exports = {
   ...baseConfig,
   rootDir: "../../..",
   roots: ["<rootDir>/server/tests/integration"],
+  // This proof talks to a real local server, so it leaves out jest.no-network.js.
+  setupFilesAfterEnv: ["<rootDir>/jest.setup.js"],
   setupFiles: [
     ...expoPreset.setupFiles,
     "<rootDir>/server/tests/integration/auth-client-manifest.jest.cjs",

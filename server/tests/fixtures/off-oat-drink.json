@@ -1,0 +1,28 @@
+{
+  "code": "7394376616228",
+  "status": 1,
+  "product": {
+    "code": "7394376616228",
+    "product_name": "The original oat-ly barista edition oat drink",
+    "brands": "Oatly",
+    "quantity": "1l",
+    "product_quantity": 1000,
+    "product_quantity_unit": "ml",
+    "serving_size": "1 serving (100 ml)",
+    "serving_quantity": 100,
+    "serving_quantity_unit": "ml",
+    "nutrition_data_per": "100g",
+    "nutriments": {
+      "carbohydrates_100g": 7.1,
+      "energy-kcal_100g": 61,
+      "energy-kj_100g": 257,
+      "fat_100g": 3,
+      "fiber_100g": 0.8,
+      "proteins_100g": 1.1,
+      "saturated-fat_100g": 0.3,
+      "sodium_100g": 0.039,
+      "sugars_100g": 3.4
+    },
+    "last_modified_t": 1795029176
+  }
+}

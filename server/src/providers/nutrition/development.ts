@@ -41,9 +41,11 @@ const chickenFixture: ProviderFood = {
   ],
 };
 
-function fatFixture(params: {
+function fixture(params: {
   externalId: string;
   name: string;
+  description: string;
+  preparationState: string | null;
   calories: string;
   fat: string;
   protein: string;
@@ -54,8 +56,8 @@ function fatFixture(params: {
     ...chickenFixture,
     externalId: params.externalId,
     name: params.name,
-    description: "Deterministic cooking fat fixture for local development",
-    preparationState: null,
+    description: params.description,
+    preparationState: params.preparationState,
     calories: params.calories,
     nutrients: {
       protein: { amount: params.protein, unit: "g" },
@@ -76,8 +78,49 @@ function fatFixture(params: {
   };
 }
 
+function fatFixture(params: Omit<Parameters<typeof fixture>[0], "description" | "preparationState">) {
+  return fixture({
+    ...params,
+    description: "Deterministic cooking fat fixture for local development",
+    preparationState: null,
+  });
+}
+
+/** Rice and broccoli let a local photo run match a whole plate. */
+function sideFixture(params: Omit<Parameters<typeof fixture>[0], "description" | "preparationState">) {
+  return fixture({
+    ...params,
+    description: "Deterministic side dish fixture for local development",
+    preparationState: "cooked",
+  });
+}
+
 const fixtures: ProviderFood[] = [
   chickenFixture,
+  sideFixture({
+    externalId: "white-rice-test-food",
+    name: "White Rice Test Food",
+    calories: "130.000000",
+    fat: "0.300000",
+    protein: "2.700000",
+    carbohydrate: "28.200000",
+    servings: [
+      { name: "1 cup", grams: "158.0000" },
+      { name: "100 g", grams: "100.0000" },
+    ],
+  }),
+  sideFixture({
+    externalId: "broccoli-test-food",
+    name: "Broccoli Test Food",
+    calories: "35.000000",
+    fat: "0.400000",
+    protein: "2.400000",
+    carbohydrate: "7.200000",
+    servings: [
+      { name: "1 cup", grams: "91.0000" },
+      { name: "100 g", grams: "100.0000" },
+    ],
+  }),
   fatFixture({
     externalId: "olive-oil-test-food",
     name: "Olive Oil Test Food",
