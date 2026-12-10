@@ -113,19 +113,34 @@ Backups are PostgreSQL custom-format dumps with SHA-256 verification and encrypt
 
 ## Security boundary
 
-Public sign-up is disabled. Account creation and password reset run only through interactive operator commands. Protected routes derive ownership from the session and return neutral not-found responses for another user's diary entry.
+Sign-up is closed unless the server sets `SIGN_UP=open`. Operator commands can always create accounts and reset passwords. Protected routes derive ownership from the session and return neutral not-found responses for another user's diary entry.
+
+### Who can create an account
+
+`SIGN_UP` decides. It is `closed` when unset.
+
+- `closed`: nobody can sign up in the app. Make accounts with `npm --prefix server run account:create`. Google sign-in lets in only the addresses in `GOOGLE_ALLOWED_EMAILS`.
+- `open`: anyone can create an account with email and a password, or with Google.
+
+Turn on email before you open sign-up. Without email, anyone can take any address, and nobody can reset a forgotten password.
+
+### Email
+
+Email is off until `SMTP_HOST` and `MAIL_FROM` are set. Optional: `SMTP_PORT` (587 by default), `SMTP_USER` with `SMTP_PASSWORD`, and `SMTP_SECURE` (`true` on port 465 by default, otherwise `false`, which upgrades with STARTTLS when the mail server offers it). Links point at `APP_URL`.
+
+With email on, a new password account must confirm its address before it can sign in, and "Forgot password?" sends a reset link. Without email, the app says the server cannot send email, and the operator resets passwords with `npm --prefix server run account:reset-password`. Accounts made by `account:create` count as confirmed.
 
 ### Google sign-in
 
-Google sign-in is off until the server has `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_ALLOWED_EMAILS`. The server refuses to start if only some of them are set.
+Google sign-in is off until the server has `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. While `SIGN_UP` is closed it also needs `GOOGLE_ALLOWED_EMAILS`. The server refuses to start if only some of them are set.
 
 1. In the Google Cloud console, create an OAuth client of type "Web application". Add `<APP_URL>/api/auth/callback/google` as an authorized redirect URI.
-2. Set the client ID and secret, and list the addresses that may sign in, separated by commas.
+2. Set the client ID and secret. While sign-up is closed, list the addresses that may sign in, separated by commas.
 3. Restart the API. The login screen then shows "Continue with Google".
 
-Only a listed address that Google reports as verified can create an account or sign in with Google. Removing an address stops its next Google sign-in; it does not end a session that is already open. An account that was created with a password cannot be opened with Google, and the server refuses requests to link a Google account to one. Google sign-in works in the web app only; the Android app does not show the button.
+While sign-up is closed, only a listed address that Google reports as verified can create an account or sign in with Google. With `SIGN_UP=open`, any address that Google reports as verified can. Removing an address stops its next Google sign-in; it does not end a session that is already open. An account that was created with a password cannot be opened with Google, and the server refuses requests to link a Google account to one. Google sign-in works in the web app only; the Android app does not show the button.
 
-Keep `AUTH_SECRET`, `DATABASE_URL`, `USDA_FDC_API_KEY`, `GOOGLE_CLIENT_SECRET`, cookies, and passwords out of Git, Expo public variables, browser bundles, screenshots, and logs. The historical source includes development-only code outside the foundation path; a source scan alone is not secret-boundary proof.
+Keep `AUTH_SECRET`, `DATABASE_URL`, `USDA_FDC_API_KEY`, `GOOGLE_CLIENT_SECRET`, `SMTP_PASSWORD`, cookies, and passwords out of Git, Expo public variables, browser bundles, screenshots, and logs. The historical source includes development-only code outside the foundation path; a source scan alone is not secret-boundary proof.
 
 ## Contributing
 

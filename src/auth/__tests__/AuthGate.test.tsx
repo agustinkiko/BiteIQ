@@ -1,9 +1,10 @@
+import { NavigationContainer } from "@react-navigation/native";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReactElement } from "react";
 import { Text } from "react-native";
 
-import { AuthGate, AuthGateSessionState } from "@/auth/AuthGate";
+import { AuthGate, AuthGateSessionState, toGateState } from "@/auth/AuthGate";
 import { authClient } from "@/auth/authClient";
 import { clearSignedOutSessionData, clearUserSessionData } from "@/auth/sessionCleanup";
 import { LoginScreen } from "@/screens/LoginScreen";
@@ -64,15 +65,18 @@ describe("AuthGate", () => {
     expect(screen.queryByText("Sign in form")).toBeNull();
   });
 
-  it("shows sign in when there is no session", () => {
+  it("shows the Welcome screen when there is no session", async () => {
+    global.fetch = jest.fn().mockRejectedValue(new TypeError("Failed to fetch")) as typeof fetch;
     renderWithQuery(
-      <AuthGate useSession={() => signedOut} hasProfile={false}>
-        <Text>Private dashboard</Text>
-      </AuthGate>
+      <NavigationContainer>
+        <AuthGate useSession={() => signedOut} hasProfile={false}>
+          <Text>Private dashboard</Text>
+        </AuthGate>
+      </NavigationContainer>
     );
 
-    expect(screen.getByText("Welcome back.")).toBeTruthy();
-    expect(screen.queryByText("Start tracking")).toBeNull();
+    expect(await screen.findByText("Cook together. Track on your own terms.")).toBeTruthy();
+    expect(screen.queryByText("Private dashboard")).toBeNull();
   });
 
   it("shows profile setup for a signed-in user without a profile", () => {
@@ -257,9 +261,16 @@ describe("AuthGate", () => {
 });
 
 describe("LoginScreen", () => {
+  const navigationProps = {
+    onForgotPassword: jest.fn(),
+    onCreateAccount: jest.fn(),
+    onChangeServer: jest.fn(),
+    onConfirmEmail: jest.fn()
+  };
+
   it("shows a connection error instead of blaming the password when the API is unavailable", async () => {
     const signIn = jest.fn().mockRejectedValue(new TypeError("Failed to fetch"));
-    render(<LoginScreen signIn={signIn} />);
+    render(<LoginScreen signIn={signIn} {...navigationProps} />);
     fireEvent.changeText(screen.getByPlaceholderText("you@example.com"), "user@example.com");
     fireEvent.changeText(screen.getByPlaceholderText("Password"), "test-password");
     fireEvent(screen.getByPlaceholderText("Password"), "submitEditing");
@@ -270,7 +281,7 @@ describe("LoginScreen", () => {
 
   it("explains rate limiting without reporting incorrect credentials", async () => {
     const signIn = jest.fn().mockResolvedValue({ error: { status: 429 } });
-    render(<LoginScreen signIn={signIn} />);
+    render(<LoginScreen signIn={signIn} {...navigationProps} />);
     fireEvent.changeText(screen.getByPlaceholderText("you@example.com"), "user@example.com");
     fireEvent.changeText(screen.getByPlaceholderText("Password"), "test-password");
     fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
@@ -278,7 +289,7 @@ describe("LoginScreen", () => {
   });
   it("shows one invalid-credential message after a rejected login", async () => {
     const signIn = jest.fn().mockResolvedValue({ error: { status: 401 } });
-    render(<LoginScreen signIn={signIn} />);
+    render(<LoginScreen signIn={signIn} {...navigationProps} />);
 
     fireEvent.changeText(screen.getByPlaceholderText("you@example.com"), "user@example.com");
     fireEvent.changeText(screen.getByPlaceholderText("Password"), "not-the-password");
@@ -296,7 +307,7 @@ describe("LoginScreen", () => {
         finish = resolve;
       })
     );
-    render(<LoginScreen signIn={signIn} />);
+    render(<LoginScreen signIn={signIn} {...navigationProps} />);
 
     fireEvent.changeText(screen.getByPlaceholderText("you@example.com"), "  user@example.com  ");
     fireEvent.changeText(screen.getByPlaceholderText("Password"), "not-the-password");
@@ -334,5 +345,16 @@ describe("authClient", () => {
     expect(String(fetchMock.mock.calls[0][0])).toBe(
       "https://biteiq.test/api/auth/sign-in/email"
     );
+  });
+});
+
+describe("session state for the gate", () => {
+  it("waits only for the first answer, not for a later check while signed out", () => {
+    expect(toGateState({ data: null, isPending: true, isRefetching: false }).isPending).toBe(true);
+    expect(toGateState({ data: null, isPending: true, isRefetching: true }).isPending).toBe(false);
+    expect(toGateState({ data: { user: { id: "user-a" } }, isPending: false, isRefetching: true })).toEqual({
+      data: { user: { id: "user-a" } },
+      isPending: false
+    });
   });
 });

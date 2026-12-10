@@ -38,6 +38,8 @@ export async function createPrivateAccount(
       email: input.email,
       name: input.name,
       password,
+      // The person who runs the server vouches for the address.
+      data: { emailVerified: true },
     },
   });
 

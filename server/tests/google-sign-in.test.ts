@@ -48,6 +48,16 @@ describe("Google sign-in configuration", () => {
     ).toThrow("GOOGLE_ALLOWED_EMAILS must list at least one address");
   });
 
+  it("needs no allowed addresses when sign-up is open", () => {
+    expect(
+      loadConfig({ ...baseEnv, ...googleEnv, GOOGLE_ALLOWED_EMAILS: "", SIGN_UP: "open" }).google,
+    ).toEqual({
+      clientId: "client-id.apps.googleusercontent.com",
+      clientSecret: "client-secret",
+      allowedEmails: [],
+    });
+  });
+
   it("refuses to start with only half of the client credentials", () => {
     expect(() =>
       loadConfig({ ...baseEnv, ...googleEnv, GOOGLE_CLIENT_SECRET: "" }),
@@ -86,6 +96,16 @@ describe("Google sign-in gate", () => {
         user: { email: "owner@example.test", emailVerified: true },
         source: { method: "oauth", oauth: { providerId: "github" } },
       }),
+    ).resolves.toMatchObject({ error: GOOGLE_EMAIL_NOT_ALLOWED });
+  });
+
+  it("lets any verified address through when sign-up is open, but never an unverified one", async () => {
+    const open = googleSignInGate("any verified address");
+    await expect(
+      open({ user: { email: "stranger@example.test", emailVerified: true }, source: google }),
+    ).resolves.toBeUndefined();
+    await expect(
+      open({ user: { email: "stranger@example.test", emailVerified: false }, source: google }),
     ).resolves.toMatchObject({ error: GOOGLE_EMAIL_NOT_ALLOWED });
   });
 
@@ -158,6 +178,39 @@ describe("Google sign-in through the auth handler", () => {
     expect(store.session).toHaveLength(sessionsBefore);
   });
 
+  it("creates an account for any verified address when sign-up is open", async () => {
+    const store = createStore();
+    const auth = betterAuth({
+      ...buildAuthOptions({ ...authConfig([]), signUp: "open" }),
+      database: memoryAdapter(store),
+    });
+
+    const response = await completeGoogleSignIn(auth, "stranger@example.test");
+
+    expect(response.headers.get("location")).toBe(`${appOrigin}/`);
+    expect(sessionCookie(response)).toBeDefined();
+    expect(store.user.map((user) => user.email)).toEqual(["stranger@example.test"]);
+  });
+
+  it("keeps a password account closed to Google even when both addresses are confirmed", async () => {
+    const store = createStore();
+    const auth = createGoogleAuth(store, ["owner@example.test"]);
+    await auth.api.createUser({
+      body: {
+        email: "owner@example.test",
+        name: "Owner",
+        password: "owner password value",
+        data: { emailVerified: true },
+      },
+    });
+
+    const response = await completeGoogleSignIn(auth, "owner@example.test");
+
+    const location = new URL(response.headers.get("location") ?? "");
+    expect(location.searchParams.get("error")).toBe("account_not_linked");
+    expect(sessionCookie(response)).toBeUndefined();
+  });
+
   it("offers no Google provider when it is not configured", async () => {
     const auth = betterAuth({
       ...buildAuthOptions(authConfig(undefined)),
@@ -208,7 +261,7 @@ describe("sign-in methods endpoint", () => {
       });
 
       expect(response.statusCode).toBe(200);
-      expect(response.json()).toEqual({ google });
+      expect(response.json()).toEqual({ google, signUp: "closed", email: false });
     } finally {
       await app.close();
     }

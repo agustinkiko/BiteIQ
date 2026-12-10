@@ -5,7 +5,7 @@ import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { authClient } from "@/auth/authClient";
 import { clearSignedOutSessionData, clearUserSessionData } from "@/auth/sessionCleanup";
 import { colors } from "@/config/theme";
-import { LoginScreen } from "@/screens/LoginScreen";
+import { SignedOutNavigator } from "@/navigation/SignedOutNavigator";
 import { OnboardingScreen } from "@/screens/OnboardingScreen";
 import { useAppStore } from "@/store/useAppStore";
 
@@ -23,10 +23,25 @@ type Props = PropsWithChildren<{
 }>;
 
 function useLiveSession(): AuthGateSessionState {
-  const session = authClient.useSession();
+  return toGateState(authClient.useSession());
+}
+
+type ClientSession = {
+  data: { user: { id: string } } | null;
+  isPending: boolean;
+  isRefetching?: boolean;
+};
+
+/**
+ * The auth client marks a signed-out session as pending again each time it
+ * asks the server (after a sign-up, or when the tab regains focus). Only the
+ * first load is pending here; otherwise the signed-out screens would unmount
+ * and lose their place, such as "Check your email".
+ */
+export function toGateState(session: ClientSession): AuthGateSessionState {
   return {
     data: session.data ? { user: { id: session.data.user.id } } : null,
-    isPending: session.isPending
+    isPending: session.isPending && !session.isRefetching
   };
 }
 
@@ -35,7 +50,7 @@ export function AuthGate({
   useSession = useLiveSession,
   hasProfile,
   loadingFallback = <LoadingSession />,
-  signedOutFallback = <LoginScreen />,
+  signedOutFallback = <SignedOutNavigator />,
   profileSetupFallback = <OnboardingScreen />
 }: Props) {
   const session = useSession();

@@ -1,5 +1,6 @@
 import { authClient } from "@/auth/authClient";
 import { API_ERROR_CODES, ApiError, ApiErrorCode, ApiErrorResponse } from "@/api/contracts";
+import { apiBaseUrl, ServerAddressError } from "@/config/serverAddress";
 import { Platform } from "react-native";
 
 const JSON_HEADERS = {
@@ -51,12 +52,15 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
 }
 
 function apiUrl(path: string): string {
-  const baseUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
-  if (!baseUrl) {
-    throw new ApiError("CONFIGURATION_ERROR", 0, "EXPO_PUBLIC_API_URL is not configured.");
+  let baseUrl: string;
+  try {
+    baseUrl = apiBaseUrl();
+  } catch (error) {
+    if (error instanceof ServerAddressError) throw new ApiError("CONFIGURATION_ERROR", 0, error.message);
+    throw error;
   }
 
-  return `${baseUrl.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
+  return `${baseUrl}/${path.replace(/^\/+/, "")}`;
 }
 
 async function readError(response: Response): Promise<ApiErrorResponse> {

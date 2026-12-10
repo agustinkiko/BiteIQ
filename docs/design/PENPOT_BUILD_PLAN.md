@@ -54,16 +54,16 @@ the app has a screen for this job, but in the old layout.
 | Board | Name | Status | Phase |
 |---|---|---|---|
 | Tokens | Shared Table tokens | Built | 1 |
-| F1.1 | Welcome | Missing | 10 |
-| F1.2 | Create account (Google, or email and password) | Missing | 10 |
-| F1.3 | Check your email | Missing | 10 |
+| F1.1 | Welcome | Built (see below) | 10 |
+| F1.2 | Create account (Google, or email and password) | Built (see below) | 10 |
+| F1.3 | Check your email | Built (see below) | 10 |
 | F1.4 | About you | Built | 2 |
 | F1.5 | Your goal | Built | 2 |
 | F1.6 | Activity | Built | 2 |
 | F1.6b | Steep pace check | Built | 2 |
 | F1.7 | Your target | Built | 2 |
 | F1.8 | Household | Built | 5 |
-| C1 | Sign in | Built (email and password, plus Google) | 3 |
+| C1 | Sign in | Built (email and password, plus Google) | 3, 10 |
 | C2 | Diary | Built | 3, 5 |
 | C3 | Nutrition | Built | 3 |
 | C4 | Goals | Built | 3 |
@@ -89,7 +89,7 @@ the app has a screen for this job, but in the old layout.
 | P8 | Offline photos | Built (see below) | 8 |
 | P9 | No AI on this server | Built (see below) | 8 |
 | P10 | Barcode and label | Built (see below) | 8 |
-| M1 | Where your diary lives | Missing | 10 |
+| M1 | Where your diary lives | Built (see below) | 10 |
 | M2 | AI for photos | Built (see below) | 8 |
 | M3 | Connect an assistant | Built | 9 |
 | M4 | Approve access | Built | 9 |
@@ -245,8 +245,33 @@ the app has a screen for this job, but in the old layout.
   chip stays if the person edits the entry afterwards.
 - **Undo on M5.** Undo of a pot share needs the grams to still be in the
   pot. When someone else took them, Undo says so and changes nothing.
-- **Sign in (C1).** No "Forgot password?", "New here? Create an account"
-  or "Change server" yet. They need phase 10.
+- **Welcome (F1.1).** The copy matches the board. On a closed server,
+  Welcome says the server is private and offers only **Sign in**.
+- **Create account (F1.2).** The form asks for a name too, because an
+  account needs one; About you starts with it. There is no "I agree to
+  the Terms and Privacy Policy" box: the project has no terms page yet.
+  On a closed server, the form is replaced by "This server is private".
+- **Check your email (F1.3).** A web page cannot open a mail app, so the
+  main button is "Open Gmail" (or Outlook, Yahoo Mail, iCloud Mail,
+  Proton Mail) for those addresses and is hidden for others. Resend
+  waits one minute.
+- **Invite links while signed out.** The web app keeps the invite from
+  `/join/<token>` through sign-up and sign-in. The confirm link in the
+  email carries it too, so it works when the email opens another
+  browser. After setup, step 5 offers "Join <name>'s kitchen".
+- **Recovery.** Penpot has no boards for "Forgot password", its "Check
+  your email" step or "New password". The app builds them in the same
+  style. A server without email says so and asks people to contact the
+  person who runs it.
+- **Sign in (C1).** "New here? Create an account" becomes "This server
+  is private" on a closed server with no Google sign-in.
+- **Where your diary lives (M1).** On the web, a page can sign in only
+  to the server that served it, so M1 names this page's server and
+  **Go to my server** opens the other server's page. The native app
+  checks the server and uses it after the app is opened again. "On this
+  phone" and "OpenBowl hosted" show "Later". The board's "Move later
+  with one export file" reads "Export your data to one file at any
+  time", because there is no import yet.
 
 ## Product choices
 

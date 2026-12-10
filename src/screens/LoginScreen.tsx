@@ -1,81 +1,68 @@
-import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { CONNECTION_ERROR, PRIVATE_SERVER } from "@/auth/accountActions";
 import { authClient } from "@/auth/authClient";
-import {
-  GOOGLE_FAILED,
-  isGoogleSignInEnabled,
-  signInWithGoogle,
-  takeGoogleSignInError
-} from "@/auth/googleSignIn";
-import Svg, { Path } from "react-native-svg";
-
+import { GOOGLE_FAILED, signInWithGoogle } from "@/auth/googleSignIn";
+import { canCreateAccount, SignInMethods } from "@/auth/signInMethods";
 import { AppText } from "@/components/AppText";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { ErrorNote } from "@/components/ErrorNote";
 import { GradientFill } from "@/components/GradientFill";
 import { Reveal } from "@/components/motion";
+import { PasswordField } from "@/components/PasswordField";
 import { Screen } from "@/components/Screen";
 import { TextField } from "@/components/TextField";
-import { colors, gradients, layout, radius, spacing } from "@/config/theme";
+import { TextLink } from "@/components/TextLink";
+import { Wordmark } from "@/components/Wordmark";
+import { colors, gradients, layout, spacing } from "@/config/theme";
 
 type SignInResult = { error?: unknown | null };
 type SignIn = (credentials: { email: string; password: string }) => Promise<SignInResult>;
 
-type GoogleSignIn = {
-  isEnabled: () => Promise<boolean>;
-  signIn: () => Promise<SignInResult>;
-  takeError: () => string | undefined;
-};
-
 type Props = {
+  /** What the server offers. Undefined while it loads or when it cannot be reached. */
+  methods?: SignInMethods;
+  /** A reason carried back from Google or an email link. */
+  initialMessage?: string;
   signIn?: SignIn;
-  google?: GoogleSignIn;
-};
-
-const defaultGoogle: GoogleSignIn = {
-  isEnabled: isGoogleSignInEnabled,
-  signIn: signInWithGoogle,
-  takeError: takeGoogleSignInError
+  googleSignIn?: () => Promise<SignInResult>;
+  onForgotPassword: () => void;
+  onCreateAccount: () => void;
+  onChangeServer: () => void;
+  /** The password was right, but the address is not confirmed yet. The server sent a new link. */
+  onConfirmEmail: (email: string) => void;
 };
 
 const INVALID_CREDENTIALS = "Email or password is incorrect.";
-const CONNECTION_ERROR = "Could not reach OpenBowl. Check your connection and try again.";
 
-function loginError(error: unknown): string {
-  const status = error && typeof error === "object" && "status" in error ? error.status : undefined;
-  if (status === 401) return INVALID_CREDENTIALS;
-  if (status === 429) return "Too many sign-in attempts. Please wait a minute and try again.";
+function errorOf(result: SignInResult): { status?: unknown; code?: unknown } {
+  return result.error && typeof result.error === "object" ? result.error : {};
+}
+
+function loginError(error: { status?: unknown }): string {
+  if (error.status === 401) return INVALID_CREDENTIALS;
+  if (error.status === 429) return "Too many sign-in attempts. Please wait a minute and try again.";
   return CONNECTION_ERROR;
 }
 
+/** C1: sign in with email and password or Google, with the ways out to recovery, sign-up and another server. */
 export function LoginScreen({
+  methods,
+  initialMessage,
   signIn = (credentials) => authClient.signIn.email(credentials),
-  google = defaultGoogle
+  googleSignIn = signInWithGoogle,
+  onForgotPassword,
+  onCreateAccount,
+  onChangeServer,
+  onConfirmEmail
 }: Props) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string>();
-  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [error, setError] = useState<string | undefined>(initialMessage);
   const submissionLocked = useRef(false);
-
-  useEffect(() => {
-    let active = true;
-    const refusal = google.takeError();
-    if (refusal) setError(refusal);
-    // A server that cannot be reached simply shows no Google button.
-    google.isEnabled().then(
-      (enabled) => {
-        if (active) setGoogleEnabled(enabled);
-      },
-      () => undefined
-    );
-    return () => {
-      active = false;
-    };
-  }, [google]);
 
   async function submitGoogle() {
     if (submissionLocked.current) return;
@@ -87,7 +74,7 @@ export function LoginScreen({
     // On success the browser is already leaving for Google. The lock stays
     // on, because a second start would replace the state cookie of the first.
     try {
-      const result = await google.signIn();
+      const result = await googleSignIn();
       if (!result.error) return;
       setError(GOOGLE_FAILED);
     } catch {
@@ -106,7 +93,12 @@ export function LoginScreen({
 
     try {
       const result = await signIn({ email: email.trim(), password });
-      if (result.error) setError(loginError(result.error));
+      const failure = errorOf(result);
+      if (result.error && failure.status === 403 && failure.code === "EMAIL_NOT_VERIFIED") {
+        onConfirmEmail(email.trim());
+      } else if (result.error) {
+        setError(loginError(failure));
+      }
     } catch {
       setError(CONNECTION_ERROR);
     } finally {
@@ -118,10 +110,7 @@ export function LoginScreen({
   return (
     <Screen contentStyle={styles.content} maxWidth={layout.maxFormWidth} backdrop={<WelcomeBackdrop />}>
       <Reveal index={0} style={styles.hero}>
-        <View style={styles.wordmark} accessibilityRole="header" accessibilityLabel="openbowl">
-          <BowlMark />
-          <AppText variant="title" color={colors.onPrimary}>openbowl</AppText>
-        </View>
+        <Wordmark />
         <View style={styles.heading}>
           <AppText variant="display" color={colors.onPrimary}>Welcome back.</AppText>
           <AppText color={colors.onSunsetMuted}>Your kitchen kept your seat warm.</AppText>
@@ -130,49 +119,62 @@ export function LoginScreen({
 
       <Reveal index={1}>
         <Card style={styles.form}>
-          <TextField
-            label="Email"
-            placeholder="you@example.com"
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="email-address"
-            textContentType="username"
-            value={email}
-            onChangeText={setEmail}
-          />
-          <TextField
-            label="Password"
-            placeholder="Password"
-            secureTextEntry
-            textContentType="password"
-            returnKeyType="go"
-            onSubmitEditing={submit}
-            value={password}
-            onChangeText={setPassword}
-          />
-          {error ? (
-            <View style={styles.errorBox}>
-              <Ionicons name="alert-circle" size={18} color={colors.danger} />
-              <AppText accessibilityRole="alert" variant="small" color={colors.danger} style={styles.errorText}>
-                {error}
-              </AppText>
-            </View>
-          ) : null}
+          <View>
+            <TextField
+              label="Email"
+              placeholder="you@example.com"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              textContentType="username"
+              value={email}
+              onChangeText={setEmail}
+            />
+          </View>
+          <View style={styles.passwordBlock}>
+            <PasswordField
+              label="Password"
+              placeholder="Password"
+              textContentType="password"
+              returnKeyType="go"
+              onSubmitEditing={submit}
+              value={password}
+              onChangeText={setPassword}
+            />
+            <TextLink label="Forgot password?" onPress={onForgotPassword} style={styles.forgot} />
+          </View>
+          {error ? <ErrorNote message={error} /> : null}
           <Button
             label={isSubmitting ? "Signing in…" : "Sign in"}
             onPress={submit}
             disabled={isSubmitting || !email.trim() || !password}
+            style={styles.mainButton}
           />
-          {googleEnabled ? (
-            <Button
-              label="Continue with Google"
-              icon="logo-google"
-              variant="secondary"
-              onPress={submitGoogle}
-              disabled={isSubmitting}
-            />
-          ) : null}
         </Card>
+      </Reveal>
+
+      <Reveal index={2} style={styles.below}>
+        {methods?.google ? (
+          <Button
+            label="Continue with Google"
+            icon="logo-google"
+            variant="secondary"
+            onPress={submitGoogle}
+            disabled={isSubmitting}
+          />
+        ) : null}
+        {!methods || canCreateAccount(methods) ? (
+          <TextLink label="New here? Create an account" onPress={onCreateAccount} />
+        ) : (
+          <AppText variant="small" color={colors.muted} style={styles.centered}>
+            {PRIVATE_SERVER}
+          </AppText>
+        )}
+        <View style={styles.divider} />
+        <View style={styles.server}>
+          <AppText variant="small" color={colors.muted}>Running your own OpenBowl server?</AppText>
+          <TextLink label="Change server" onPress={onChangeServer} />
+        </View>
       </Reveal>
     </Screen>
   );
@@ -184,16 +186,6 @@ function WelcomeBackdrop() {
     <View pointerEvents="none" style={styles.backdrop}>
       <GradientFill gradient={gradients.welcome} fill />
     </View>
-  );
-}
-
-/** A bowl with two wisps of steam, drawn in white beside the wordmark. */
-function BowlMark() {
-  return (
-    <Svg width={34} height={30} viewBox="0 0 34 30">
-      <Path d="M2 14h30c0 8.3-6.7 15-15 15S2 22.3 2 14z" fill={colors.onPrimary} />
-      <Path d="M13 2c-2 2.5 2 4.5 0 7M20 2c-2 2.5 2 4.5 0 7" stroke={colors.onPrimary} strokeWidth={2} strokeLinecap="round" fill="none" />
-    </Svg>
   );
 }
 
@@ -213,11 +205,6 @@ const styles = StyleSheet.create({
     gap: spacing.xl,
     paddingHorizontal: spacing.sm
   },
-  wordmark: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md
-  },
   heading: {
     gap: spacing.xs
   },
@@ -225,15 +212,27 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
     padding: spacing.lg + 4
   },
-  errorBox: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: spacing.sm,
-    padding: spacing.md,
-    borderRadius: radius.md,
-    backgroundColor: colors.dangerSoft
+  passwordBlock: {
+    gap: spacing.xs
   },
-  errorText: {
-    flex: 1
+  forgot: {
+    alignSelf: "flex-end"
+  },
+  mainButton: {
+    minHeight: 56
+  },
+  below: {
+    gap: spacing.md
+  },
+  centered: {
+    textAlign: "center"
+  },
+  divider: {
+    height: 1,
+    marginHorizontal: spacing.xl,
+    backgroundColor: colors.border
+  },
+  server: {
+    alignItems: "center"
   }
 });

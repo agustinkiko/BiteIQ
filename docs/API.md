@@ -209,35 +209,56 @@ curl http://127.0.0.1:4000/api/health/ready
 
 ## Authentication
 
-The private account commands create accounts; public sign-up is deliberately
-disabled. These are the only supported product authentication endpoints:
-`POST /api/auth/sign-up/email` (intentionally disabled),
-`POST /api/auth/sign-in/email`, `GET /api/auth/session`, and
-`POST /api/auth/sign-out`.
+Accounts come from the operator command `account:create`, from sign-up
+when the server sets `SIGN_UP=open`, or from Google sign-in. These are the
+supported product authentication endpoints: `GET /api/auth/sign-in-methods`,
+`POST /api/auth/sign-up/email`, `POST /api/auth/sign-in/email`,
+`GET /api/auth/session`, `POST /api/auth/sign-out`, and, when the server has
+SMTP settings, the email endpoints below.
 
 ### `ALL /api/auth/*` internal passthrough
 
 Fastify forwards every method and path below `/api/auth/*` to Better Auth,
 passing method, headers, and JSON body through and relaying status, body, and
 cookies. This is an implementation bridge, not a commitment that every Better
-Auth endpoint is supported, stable, or safe for product use. Only the four
-endpoints listed above are part of the BiteIQ product contract. Upstream
-validation, success, and authorization shapes apply only when an operator has
-explicitly approved a new endpoint for use.
+Auth endpoint is supported, stable, or safe for product use. Only the
+endpoints listed above are part of the OpenBowl product contract.
+
+### `GET /api/auth/sign-in-methods`
+
+Authentication: none. Success: `200 {"google": boolean, "signUp": "open" | "closed", "email": boolean}`.
+`email` is true when the server can send email. The app shows only what works.
 
 ### `POST /api/auth/sign-up/email`
 
-Authentication: none. Request: Better Auth email/password sign-up shape.
-Success is intentionally unavailable: this always returns
-`403 {"code":"SIGN_UP_DISABLED","message":"Account creation is private."}`.
-Validation is Better Auth validation before this route only where applicable;
-there is no authorization response. Do not use it.
+Authentication: none. Request: JSON `{ "name": "…", "email": "…", "password": "…", "callbackURL": "<app origin>/" }`.
+Passwords need 12 to 128 characters.
 
-```sh
-curl -X POST http://127.0.0.1:4000/api/auth/sign-up/email \
-  -H 'content-type: application/json' \
-  -d '{"email":"operator@example.test","password":"not-used"}'
-```
+- `SIGN_UP` closed (the default): `403 {"code":"SIGN_UP_DISABLED","message":"This server is private. Ask the person who runs it for an account."}`.
+- Open, no SMTP: `200` with a session cookie. A taken address gets `422`.
+- Open, with SMTP: `200 {"token": null, "user": …}` and no session. The server
+  emails a confirmation link that works for 24 hours. A taken address gets the
+  same answer and no email, so the route does not reveal who has an account.
+
+### Email endpoints (SMTP set)
+
+- `GET /api/auth/verify-email?token=…&callbackURL=…`: the confirmation link.
+  It marks the address confirmed, signs the person in, and redirects to
+  `callbackURL`. A bad or expired token redirects with `?error=INVALID_TOKEN`
+  or `?error=TOKEN_EXPIRED`.
+- `POST /api/auth/send-verification-email` `{ "email", "callbackURL" }`: sends
+  the link again.
+- `POST /api/auth/request-password-reset` `{ "email", "redirectTo": "<app origin>/?reset=1" }`:
+  always `200`; an existing account gets a link that works for 1 hour. Without
+  SMTP: `400 RESET_PASSWORD_DISABLED`.
+- `GET /api/auth/reset-password/:token?callbackURL=…`: the reset link. It
+  redirects to `callbackURL` with `&token=…`, or with `&error=INVALID_TOKEN`.
+- `POST /api/auth/reset-password` `{ "token", "newPassword" }`: sets the
+  password and ends every session of that account.
+
+With SMTP set, a password account must confirm its address before it can sign
+in: `POST /api/auth/sign-in/email` answers `403 EMAIL_NOT_VERIFIED` and sends a
+new link. These routes share the sign-in rate limit of 10 requests a minute per IP address.
 
 ### `POST /api/auth/sign-in/email`
 

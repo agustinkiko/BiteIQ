@@ -11,6 +11,7 @@ import { fromNodeHeaders } from "better-auth/node";
 
 import type { BiteIqAuth } from "./auth/auth.js";
 import { requireUser, setAuthenticatedUser } from "./auth/guard.js";
+import type { SignUpMode } from "./config.js";
 import type { BiteIqDatabase } from "./db/client.js";
 import { ApiError, ErrorCode, registerErrorHandler } from "./errors.js";
 import { accountRoutes } from "./modules/account/routes.js";
@@ -35,9 +36,20 @@ export type BuildAppOptions = {
   checkDatabaseHealth?: () => Promise<void>;
   clientOrigins?: string[];
   googleSignIn?: boolean;
+  /** Missing means closed. */
+  signUp?: SignUpMode;
+  /** True when the server can send email (verification and password reset). */
+  emailEnabled?: boolean;
   /** The public site address. The MCP and OAuth addresses are built from it. */
   appUrl?: string;
   ai?: AppAiOptions;
+};
+
+/** What `GET /api/auth/sign-in-methods` tells the app, so it shows only what works. */
+export type SignInMethods = {
+  google: boolean;
+  signUp: SignUpMode;
+  email: boolean;
 };
 
 export type AppAiOptions = {
@@ -58,6 +70,13 @@ const redactedLogPaths = [
   "body",
   "requestBody",
   "password",
+  "newPassword",
+  "token",
+  "url",
+  "callbackURL",
+  "redirectTo",
+  "req.url",
+  "req.query",
   "cookie",
   "providerKey",
   "diaryContent",
@@ -66,7 +85,6 @@ const redactedLogPaths = [
   "code",
   "code_verifier",
   "client_secret",
-  "token",
   "req.query.code",
   "req.query.code_challenge",
   "apiKey",
@@ -138,6 +156,8 @@ export async function buildApp(
   if (options.auth) {
     registerAuthRoutes(app, options.auth, {
       google: options.googleSignIn === true,
+      signUp: options.signUp ?? "closed",
+      email: options.emailEnabled === true,
     });
   }
 
@@ -236,16 +256,18 @@ function databaseUnavailableError(): ApiError {
 function registerAuthRoutes(
   app: FastifyInstance,
   auth: BiteIqAuth,
-  signInMethods: { google: boolean },
+  signInMethods: SignInMethods,
 ): void {
   app.get("/api/auth/sign-in-methods", async () => signInMethods);
 
-  app.post("/api/auth/sign-up/email", async (_request, reply) => {
-    return reply.status(403).send({
-      code: "SIGN_UP_DISABLED",
-      message: "Account creation is private.",
+  if (signInMethods.signUp === "closed") {
+    app.post("/api/auth/sign-up/email", async (_request, reply) => {
+      return reply.status(403).send({
+        code: "SIGN_UP_DISABLED",
+        message: "This server is private. Ask the person who runs it for an account.",
+      });
     });
-  });
+  }
 
   // The app has no "link an account" screen, and this library route does not
   // run the allowed-address check when it is given an ID token.
@@ -346,6 +368,8 @@ function isPasswordAuthAttempt(request: FastifyRequest): boolean {
     "/api/auth/request-password-reset",
     "/api/auth/forget-password",
     "/api/auth/reset-password",
+    "/api/auth/send-verification-email",
+    "/api/auth/verify-email",
   ].some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }
 

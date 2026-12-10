@@ -59,6 +59,27 @@ Two tests fail on PGlite and pass on real Postgres:
 - **Memory only.** Stopping the database loses all data. After a restart,
   run `migrate`, make the account again and restart the API.
 
+## Sign-up and email
+
+The API starts closed and without email, like a server that sets nothing.
+To try sign-up, confirmation and password reset, start a local SMTP sink
+that keeps every message in a file and sends nothing:
+
+```sh
+cd server && npx tsx tests/support/smtp-sink.ts 2537 ../.artifacts/mail.jsonl
+```
+
+Then start the API with sign-up open and email pointed at the sink:
+
+```sh
+SIGN_UP=open SMTP_HOST=127.0.0.1 SMTP_PORT=2537 SMTP_SECURE=false \
+  MAIL_FROM="OpenBowl <no-reply@example.test>" \
+  OPENBOWL_SLOT=1 scripts/dev/local-stack.sh api
+```
+
+Each line of the file is one message with its decoded text, so a script
+can open the confirmation or reset link in a browser.
+
 ## Food search
 
 The stack has no USDA key, so search returns only the development foods:

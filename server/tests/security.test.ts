@@ -92,6 +92,41 @@ describe("targeted request rate limits", () => {
     }
   });
 
+  it.each([
+    ["POST", "/api/auth/sign-up/email"],
+    ["POST", "/api/auth/send-verification-email"],
+    ["GET", "/api/auth/verify-email?token=guess"],
+    ["POST", "/api/auth/request-password-reset"],
+    ["GET", "/api/auth/reset-password/guess?callbackURL=%2F"],
+    ["POST", "/api/auth/reset-password"],
+  ] as const)("limits %s %s like a password attempt", async (method, url) => {
+    let authHandlerCalls = 0;
+    const app = await buildApp({
+      logger: false,
+      auth: testAuth(() => {
+        authHandlerCalls += 1;
+      }),
+      clientOrigins: [allowedOrigin],
+      signUp: "open",
+    });
+
+    try {
+      const send = () => app.inject({
+        method,
+        url,
+        ...(method === "POST" ? { payload: { email: "person@example.test" } } : {}),
+      });
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        expect((await send()).statusCode).not.toBe(429);
+      }
+
+      expect((await send()).statusCode).toBe(429);
+      expect(authHandlerCalls).toBe(10);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("limits account export and delete to 10 a minute, apart from profile edits", async () => {
     const app = await buildApp({
       logger: false,
