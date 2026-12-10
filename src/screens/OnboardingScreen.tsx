@@ -513,8 +513,8 @@ function OnboardingContent({
             <View style={styles.note}>
               <Ionicons name="sparkles-outline" size={18} color={colors.accent} />
               <View style={styles.noteCopy}>
-                <AppText weight="700">A starting point</AppText>
-                <AppText variant="small" color={colors.muted}>Burn formulas are rough. Your logs and weigh-ins will show how close this is.</AppText>
+                <AppText weight="700">This gets smarter</AppText>
+                <AppText variant="small" color={colors.muted}>After 2–3 weeks of logs and weigh-ins, OpenBowl learns your real burn and suggests a new target each Monday.</AppText>
               </View>
             </View>
           </StepBody>

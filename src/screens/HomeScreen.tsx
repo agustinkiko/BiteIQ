@@ -18,9 +18,11 @@ import { DEVELOPMENT_PREVIEW, featureFlags } from "@/config/features";
 import { colors, dataColors, gradients, radius, spacing } from "@/config/theme";
 import { useDayLog } from "@/hooks/useDayLog";
 import { PreviousMeal, createClientId, diaryRepository } from "@/repositories/diaryRepository";
+import { CheckIn, weightRepository } from "@/repositories/weightRepository";
 import { mealWord } from "@/services/amounts";
 import { daysBetween, fromDateKey, todayKey } from "@/services/dates";
 import { exerciseCalories, exerciseMinutes, ratio } from "@/services/nutritionMath";
+import { formatKcal, missingDataLines } from "@/services/weightPresentation";
 import { useAppStore } from "@/store/useAppStore";
 import { CaptureMode, Meal, MealType } from "@/types/domain";
 
@@ -52,6 +54,13 @@ export function HomeScreen({ navigation }: any) {
   // Today stays mounted behind the other tabs. Food logged for an earlier day on the Diary tab must show here on return.
   const refetchPrevious = previousMeals.refetch;
   useEffect(() => navigation.addListener("focus", () => void refetchPrevious()), [navigation, refetchPrevious]);
+  const checkIn = useQuery({
+    queryKey: ["weight", userId, "check-in"],
+    enabled: Boolean(userId),
+    queryFn: weightRepository.currentCheckIn
+  });
+  const refetchCheckIn = checkIn.refetch;
+  useEffect(() => navigation.addListener("focus", () => void refetchCheckIn()), [navigation, refetchCheckIn]);
 
   // A failed repeat keeps its id, so the next tap retries it and cannot add the meal twice.
   const repeatIds = useRef(new Map<MealType, string>());
@@ -124,6 +133,8 @@ export function HomeScreen({ navigation }: any) {
           <AppText variant="small" style={styles.flex}>{notice}</AppText>
         </View>
       ) : null}
+
+      {checkIn.data?.due ? <CheckInCard checkIn={checkIn.data} onPress={() => navigation.navigate("CheckIn")} /> : null}
 
       {!logged && !isLoading ? (
         <Reveal index={2}>
@@ -301,6 +312,30 @@ function repeatLabel(fromDate: string, today: string): string {
   return `Repeat ${name}'s`;
 }
 
+/** Shown on Today while this week's check-in waits for an answer. */
+function CheckInCard({ checkIn, onPress }: { checkIn: CheckIn; onPress: () => void }) {
+  const suggested = checkIn.suggestedTargetKcal;
+  const detail = checkIn.estimate.status !== "ready"
+    ? missingDataLines(checkIn.estimate.missing)[0] ?? "Take a look at your week."
+    : suggested !== null && suggested !== checkIn.currentTargetKcal
+      ? `Suggested target: ${formatKcal(suggested)} kcal a day`
+      : "Your target fits your real burn.";
+  return (
+    <PressableScale accessibilityRole="button" accessibilityLabel={`Weekly check-in. ${detail}`} onPress={onPress} pressedScale={0.98}>
+      <Card style={styles.mealCard}>
+        <GradientFill gradient={gradients.action} style={styles.checkInIcon}>
+          <Ionicons name="sync" size={18} color={colors.onPrimary} />
+        </GradientFill>
+        <View style={styles.flex}>
+          <AppText weight="700">Weekly check-in</AppText>
+          <AppText variant="small" color={colors.muted}>{detail}</AppText>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
+      </Card>
+    </PressableScale>
+  );
+}
+
 function Notice({ icon, message }: { icon: keyof typeof Ionicons.glyphMap; message: string }) {
   return (
     <View style={styles.notice}>
@@ -353,6 +388,7 @@ const styles = StyleSheet.create({
   },
   meals: { gap: spacing.md },
   mealCard: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  checkInIcon: { width: 40, height: 40, borderRadius: 20, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md },
   previews: { gap: spacing.xs },
   quickRow: { flexDirection: "row", gap: spacing.md },

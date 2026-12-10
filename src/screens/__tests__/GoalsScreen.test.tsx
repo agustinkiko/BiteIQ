@@ -20,7 +20,8 @@ jest.mock("@/repositories/profileRepository", () => {
       get: jest.fn(),
       getGoal: jest.fn(),
       calculateGoal: jest.fn(),
-      saveGoal: jest.fn()
+      saveGoal: jest.fn(),
+      setAdaptiveTarget: jest.fn()
     }
   };
 });
@@ -89,7 +90,7 @@ function renderGoals() {
       mutations: { gcTime: Infinity }
     }
   });
-  const navigation = { goBack: jest.fn() };
+  const navigation = { goBack: jest.fn(), navigate: jest.fn() };
   const element = () => (
     <QueryClientProvider client={client}>
       <GoalsScreen navigation={navigation as never} route={{} as never} />
@@ -302,5 +303,26 @@ describe("GoalsScreen goal and pace", () => {
 
     expect(screen.getByText("45% of kcal")).toBeTruthy();
     expect(screen.getByText("Adjust the percentages until they add up to 100%.")).toBeTruthy();
+  });
+
+  it("stores the Adaptive switch on the server as soon as it changes", async () => {
+    repository.setAdaptiveTarget.mockResolvedValue({ ...goalA, adaptiveTarget: false });
+    const { client } = renderGoals();
+
+    const adaptive = await screen.findByRole("switch", { name: "Adaptive" });
+    expect(adaptive.props.value).toBe(true);
+    fireEvent(adaptive, "valueChange", false);
+
+    await waitFor(() => expect(repository.setAdaptiveTarget).toHaveBeenCalledWith(false));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Adaptive" }).props.value).toBe(false));
+    expect(client.getQueryData(["goal", "user-a"])).toMatchObject({ adaptiveTarget: false });
+  });
+
+  it("opens the weekly check-in from its row", async () => {
+    const { navigation } = renderGoals();
+
+    fireEvent.press(await screen.findByRole("button", { name: "Weekly check-in" }));
+
+    expect(navigation.navigate).toHaveBeenCalledWith("CheckIn");
   });
 });
