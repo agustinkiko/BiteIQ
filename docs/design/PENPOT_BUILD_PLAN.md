@@ -67,7 +67,7 @@ the app has a screen for this job, but in the old layout.
 | C2 | Diary | Built | 3 |
 | C3 | Nutrition | Built | 3 |
 | C4 | Goals | Built | 3 |
-| C5 | Me | Built (3 of the rows, see below) | 3 |
+| C5 | Me | Built (4 of the rows, see below) | 3, 9 |
 | E1 | First day | Built | 3, 4 |
 | E2 | No match | Built (quick add only, see below) | 4 |
 | E3 | Offline | Built | 4 |
@@ -91,9 +91,9 @@ the app has a screen for this job, but in the old layout.
 | P10 | Barcode and label | Preview only | 8 |
 | M1 | Where your diary lives | Missing | 10 |
 | M2 | AI for photos | Preview only | 8 |
-| M3 | Connect an assistant | Preview only | 9 |
-| M4 | Approve access | Missing | 9 |
-| M5 | Assistant activity | Missing | 9 |
+| M3 | Connect an assistant | Built | 9 |
+| M4 | Approve access | Built | 9 |
+| M5 | Assistant activity | Built (no "You asked" card, see below) | 9 |
 
 ## Where the app differs from Penpot, and why
 
@@ -132,9 +132,29 @@ the app has a screen for this job, but in the old layout.
 - **Goals (C4).** There is no "Adaptive" switch or weekly check-in row:
   both need phase 6. In their place, "Set my own number" lets people type
   a target. Goal type and pace can be changed here, and goal weight stays.
-- **Me (C5).** Only Goals, Nutrition and Units are shown. Household and
-  Food sources need phase 5. Export and Delete need phase 7. AI for photos
-  needs phase 8. Assistants needs phase 9. Penpot has no Nutrition row.
+- **Me (C5).** Only Goals, Nutrition, Assistants and Units are shown.
+  Household and Food sources need phase 5. Export and Delete need phase 7.
+  AI for photos needs phase 8. Penpot has no Nutrition row.
+- **Assistants (M3).** The MCP address ends in `/api/mcp`, not `/mcp`.
+  The copy button shows only where the browser can copy, and says
+  "Copied" after a tap. "Change my goals" covers the daily calorie target
+  only, so its note says that. Penpot says "Calorie and macro targets".
+  "Read my weight" can be switched on, but no tool uses it until weigh-ins
+  exist (phase 6). Turning a switch off takes that access away from every
+  connected assistant at once.
+- **Approve access (M4).** Below "You stay in charge" the page also says
+  that locked rows are off in Me, Assistants, and names the site the
+  person goes back to. Approve stays off while no box is ticked. If the
+  person is not signed in, they sign in first and come back to the same
+  request.
+- **Assistant activity (M5).** There is no "You asked Claude" card. An
+  MCP client does not send the person's words to the server, so the app
+  has nothing true to show there. An undone row is struck through and
+  says "Undone". **Allow** asks the person to turn the switch on in M3
+  first when that access is off there.
+- **By assistant mark.** Penpot has no board for it. Diary and Today show
+  a "By assistant" chip on entries an assistant added or changed. The
+  chip stays if the person edits the entry afterwards.
 - **Sign in (C1).** No "Forgot password?", "New here? Create an account"
   or "Change server" yet. They need phase 10.
 

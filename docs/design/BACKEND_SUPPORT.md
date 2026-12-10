@@ -16,6 +16,8 @@ grep -rnoE "app\.(get|post|put|patch|delete|all)\(\s*\"[^\"]+" src --include=*.t
 ## What the words mean
 
 - **Live** means the server on `main` has the route today.
+- **Live (phase 9)** means the phase 9 branch adds the route. It is live
+  once that branch merges.
 - **Phase N** means the route does not exist yet. Phase N of
   [the build plan](PENPOT_BUILD_PLAN.md) adds it.
 - **Later** means no phase plans it yet.
@@ -33,6 +35,9 @@ grep -rnoE "app\.(get|post|put|patch|delete|all)\(\s*\"[^\"]+" src --include=*.t
 | Quick add | `POST /api/diary/:date/quick-add`, `PATCH /api/diary/quick-add/:id` |
 | Copy | `POST /api/diary/:date/copy`, `GET /api/diary/:date/previous-meals` |
 | Foods | `GET /api/foods/search`, `GET /api/foods/:id`, `GET /api/foods/usual`, `GET /api/foods/cooking-fats` |
+| Assistants (phase 9) | `GET /api/assistants`, `PUT /api/assistants/access`, `DELETE /api/assistants/connections/:id`, `GET /api/assistants/activity`, `POST /api/assistants/activity/:id/undo`, `POST /api/assistants/activity/:id/allow` |
+| MCP (phase 9) | `POST /api/mcp` (Streamable HTTP, bearer token). `GET` and `DELETE` answer 405. |
+| OAuth for MCP clients (phase 9) | `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-protected-resource/api/mcp`, `GET /.well-known/oauth-authorization-server`, `POST /api/oauth/register`, `GET /api/oauth/authorize`, `GET /api/oauth/requests/:id`, `POST /api/oauth/requests/:id/decision`, `POST /api/oauth/token`, `POST /api/oauth/revoke` |
 
 The live web build hides every unfinished feature. `deploy/web.Dockerfile`
 sets `EXPO_PUBLIC_ENABLE_PREVIEWS=false`, so no live button calls a
@@ -137,7 +142,7 @@ No recipe screen is designed yet. Every step needs phase 5.
 | **Export my data** | C5 | No export | Phase 7 |
 | **Delete account** | C5 | No delete | Phase 7 |
 | AI for photos | C5, M2 | No AI settings | Phase 8 |
-| Assistants | C5, M3 | No MCP endpoint | Phase 9 |
+| Assistants | C5, M3 | `GET /api/assistants` | Live (phase 9) |
 | Manage plan, billing | Flow map only | None | Later |
 
 ## Flow 9: Log food by photo
@@ -162,21 +167,34 @@ Anthropic, OpenAI, or an OpenAI-compatible server such as Ollama.
 
 | Step or button | Board | Server | Status |
 |---|---|---|---|
-| MCP address, access switches, **Remove** | M3 | No MCP endpoint | Phase 9 |
-| **Approve**, **Deny** | M4 | No sign-in approval for assistants | Phase 9 |
-| Activity list, **Undo**, **Allow** | M5 | No activity log | Phase 9 |
+| Assistants row | C5 | `GET /api/assistants` | Live (phase 9) |
+| MCP address and copy button | M3 | `GET /api/assistants` gives the address. `POST /api/mcp` serves it. | Live (phase 9) |
+| Access switches | M3 | `PUT /api/assistants/access` | Live (phase 9) |
+| "Read my weight" switch | M3 | The switch is saved, but no tool reads weight until weigh-ins exist | Phase 6 |
+| Connected assistants, last use, **Remove** | M3 | `GET /api/assistants`, `DELETE /api/assistants/connections/:id` | Live (phase 9) |
+| **See what assistants did** | M3 | `GET /api/assistants/activity` | Live (phase 9) |
+| An assistant finds the server and signs up | None | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `POST /api/oauth/register` | Live (phase 9) |
+| Sign in first, then approve | M4, C1 | `GET /api/oauth/authorize` sends the browser to `/connect/approve`. The app signs in, then shows the same request. | Live (phase 9) |
+| Ticked rows, locked rows | M4 | `GET /api/oauth/requests/:id` | Live (phase 9) |
+| **Approve**, **Deny** | M4 | `POST /api/oauth/requests/:id/decision`, then `POST /api/oauth/token` from the assistant | Live (phase 9) |
+| The assistant reads and logs food | None | `POST /api/mcp`: 9 tools | Live (phase 9) |
+| "By assistant" mark | C2, E1 | `GET /api/diary/:date` returns `assistant` on each entry | Live (phase 9) |
+| Activity list | M5 | `GET /api/assistants/activity` | Live (phase 9) |
+| **Undo** | M5 | `POST /api/assistants/activity/:id/undo` | Live (phase 9) |
+| **Allow** | M5 | `POST /api/assistants/activity/:id/allow` | Live (phase 9) |
+| "You asked Claude" card | M5 | MCP clients do not send the person's words | Later |
 
 ## Count
 
 Penpot has 42 phone screens. To count them, run
 `ls docs/design/penpot | grep -vcE "^(Flow|Tokens)"`.
 
-- **8 screens need only live routes:** B4, C3, E1, E4, F1.4, F1.5, F1.6
-  and F1.6b.
-- **11 screens work in part:** B1, B2, B3, C1, C2, C4, C5, E2, E3, F1.1
-  and F1.7. The tables above name the part that waits.
-- **23 screens wait for phases 5 to 10:** B5, F1.2, F1.3, F1.8, H1 to H4,
-  M1 to M5 and P1 to P10.
+- **9 screens need only live routes:** B4, C3, E1, E4, F1.4, F1.5, F1.6,
+  F1.6b and M4.
+- **13 screens work in part:** B1, B2, B3, C1, C2, C4, C5, E2, E3, F1.1,
+  F1.7, M3 and M5. The tables above name the part that waits.
+- **20 screens wait for phases 5 to 10:** B5, F1.2, F1.3, F1.8, H1 to H4,
+  M1, M2 and P1 to P10.
 
 The tab bar on B2, C2, C5, E1 and E3 shows **Snap** (phase 8) and
 **Progress** (phase 6). The app shows **Log** in place of **Snap** and
