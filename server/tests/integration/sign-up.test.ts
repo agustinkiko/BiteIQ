@@ -8,6 +8,7 @@ import { buildApp } from "../../src/app.js";
 import { createAuth } from "../../src/auth/auth.js";
 import { createDb } from "../../src/db/client.js";
 import { createSmtpMailer } from "../../src/mail/mailer.js";
+import { createNutritionRegistry } from "../../src/providers/nutrition/registry.js";
 import { createPrivateAccount } from "../../src/scripts/account-create.js";
 import { firstLink, startSmtpSink, type SmtpSink } from "../support/smtp-sink.js";
 import {
@@ -56,6 +57,9 @@ describe("open sign-up with email on PostgreSQL", () => {
     app = await buildApp({
       logger: false,
       auth,
+      db,
+      nutritionProviders: createNutritionRegistry({ nodeEnv: "test" }),
+      appUrl: appOrigin,
       clientOrigins: [appOrigin],
       signUp: "open",
       emailEnabled: true,
@@ -154,6 +158,47 @@ describe("open sign-up with email on PostgreSQL", () => {
       password: "new password value here",
     });
     expect(signIn.statusCode).toBe(200);
+  });
+
+  it("deletes emailed tokens with the account and never exports them", async () => {
+    await signUp();
+    const confirmMail = await sink.waitForMessage(person.email);
+    const confirmLink = firstLink(confirmMail);
+    const confirmed = await openLink(confirmLink);
+    const cookie = confirmed.cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+    const userId = (await pool.query<{ id: string }>(`SELECT id FROM "user"`)).rows[0]?.id;
+
+    await post("/api/auth/request-password-reset", {
+      email: person.email,
+      redirectTo: `${appOrigin}/?reset=1`,
+    });
+    const resetLink = firstLink(await sink.waitForMessage(person.email, 1));
+    const resetToken = new URL(resetLink).pathname.split("/").pop() ?? "";
+    const confirmToken = new URL(confirmLink).searchParams.get("token") ?? "";
+    expect(resetToken).not.toBe("");
+    const before = await pool.query(`SELECT identifier FROM verification WHERE value = $1`, [userId]);
+    expect(before.rows).toHaveLength(1);
+
+    const exported = await app.inject({ method: "GET", url: "/api/me/export", headers: { cookie } });
+    expect(exported.statusCode).toBe(200);
+    expect(exported.body).not.toContain(resetToken);
+    expect(exported.body).not.toContain(confirmToken);
+    expect(exported.body).not.toContain("reset-password:");
+
+    const deleted = await app.inject({
+      method: "DELETE",
+      url: "/api/me",
+      headers: { cookie, origin: appOrigin },
+      payload: { confirmation: "DELETE" },
+    });
+    expect(deleted.statusCode).toBeLessThan(300);
+
+    const after = await pool.query(`SELECT identifier FROM verification`);
+    expect(after.rows).toEqual([]);
+    const reopened = await openLink(resetLink);
+    expect(String(reopened.headers.location)).toContain("error=INVALID_TOKEN");
+    const reconfirmed = await openLink(confirmLink);
+    expect(hasSession(reconfirmed)).toBe(false);
   });
 
   it("lets an account made by the script sign in without a confirmation step", async () => {
