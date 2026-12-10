@@ -6,7 +6,7 @@ import { saveJsonFile } from "@/services/download";
 export type ExportState =
   | { kind: "idle" }
   | { kind: "working" }
-  | { kind: "saved"; fileName: string }
+  | { kind: "saved" }
   | { kind: "failed" };
 
 /** Fetches `GET /api/me/export` and saves it as one JSON file. */
@@ -18,9 +18,8 @@ export function useExportData() {
     setState({ kind: "working" });
     try {
       const file = await accountRepository.exportData();
-      const fileName = exportFileName(file);
-      saveJsonFile(fileName, file);
-      setState({ kind: "saved", fileName });
+      saveJsonFile(exportFileName(file), file);
+      setState({ kind: "saved" });
     } catch {
       setState({ kind: "failed" });
     }
@@ -29,4 +28,5 @@ export function useExportData() {
   return { state, start };
 }
 
+export const EXPORT_SAVED_MESSAGE = "File ready. Check your downloads.";
 export const EXPORT_FAILED_MESSAGE = "Could not export your data. Check your connection and try again.";

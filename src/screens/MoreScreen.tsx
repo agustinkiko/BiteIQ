@@ -11,7 +11,7 @@ import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { DEVELOPMENT_PREVIEW, featureFlags } from "@/config/features";
 import { colors, radius, spacing } from "@/config/theme";
-import { EXPORT_FAILED_MESSAGE, ExportState, useExportData } from "@/hooks/useExportData";
+import { EXPORT_FAILED_MESSAGE, EXPORT_SAVED_MESSAGE, ExportState, useExportData } from "@/hooks/useExportData";
 import { FoodSource, accountRepository } from "@/repositories/accountRepository";
 import { profileRepository } from "@/repositories/profileRepository";
 import { todayKey } from "@/services/dates";
@@ -164,7 +164,7 @@ function exportDetail(state: ExportState): string {
     case "working":
       return "Preparing your file…";
     case "saved":
-      return `Saved ${state.fileName}`;
+      return EXPORT_SAVED_MESSAGE;
     default: {
       const exhaustive: never = state;
       return exhaustive;

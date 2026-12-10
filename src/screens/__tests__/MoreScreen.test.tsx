@@ -131,7 +131,7 @@ it("downloads the export file named by its date and says it is saved", async () 
 
   fireEvent.press(screen.getByRole("button", { name: /Export my data/ }));
 
-  expect(await screen.findByText("Saved openbowl-export-2026-12-10.json")).toBeTruthy();
+  expect(await screen.findByText("File ready. Check your downloads.")).toBeTruthy();
   expect(saveJsonFile).toHaveBeenCalledWith("openbowl-export-2026-12-10.json", file);
 });
 

@@ -131,7 +131,7 @@ it("exports first from the same screen", async () => {
 
   fireEvent.press(screen.getByRole("button", { name: "Export my data" }));
 
-  expect(await screen.findByRole("button", { name: "Saved openbowl-export-2026-12-10.json" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "File ready. Check your downloads." })).toBeTruthy();
   expect(fetchMock.mock.calls[0][0]).toBe("https://biteiq.test/api/me/export");
   expect(saveJsonFile).toHaveBeenCalledWith("openbowl-export-2026-12-10.json", file);
 });

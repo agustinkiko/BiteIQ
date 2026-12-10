@@ -12,7 +12,7 @@ import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { TextField } from "@/components/TextField";
 import { colors, spacing } from "@/config/theme";
-import { EXPORT_FAILED_MESSAGE, useExportData } from "@/hooks/useExportData";
+import { EXPORT_FAILED_MESSAGE, EXPORT_SAVED_MESSAGE, useExportData } from "@/hooks/useExportData";
 import { accountRepository } from "@/repositories/accountRepository";
 import { canSaveFiles } from "@/services/download";
 import { useAppStore } from "@/store/useAppStore";
@@ -72,7 +72,7 @@ export function DeleteAccountScreen({ navigation }: { navigation: { goBack: () =
         <Card style={styles.card}>
           <AppText color={colors.muted}>Want a copy first? Export your data as one JSON file.</AppText>
           <Button
-            label={exportData.state.kind === "working" ? "Preparing…" : exportData.state.kind === "saved" ? `Saved ${exportData.state.fileName}` : "Export my data"}
+            label={exportData.state.kind === "working" ? "Preparing…" : exportData.state.kind === "saved" ? EXPORT_SAVED_MESSAGE : "Export my data"}
             icon="download-outline"
             variant="secondary"
             onPress={() => void exportData.start()}
