@@ -170,10 +170,8 @@ the app has a screen for this job, but in the old layout.
   Penpot has no Nutrition row.
 - **Household (H1).** Any member can make an invite link. Only the owner
   sees remove buttons. Kitchen rename and pot delete are not built.
-- **Welcome (F1.1).** Penpot lists "Log your share of a shared pot" and
-  "Targets that learn your real burn". Those need phases 5 and 6, so the
-  list names what works today. On a closed server, Welcome says the
-  server is private and offers only **Sign in**.
+- **Welcome (F1.1).** The copy matches the board. On a closed server,
+  Welcome says the server is private and offers only **Sign in**.
 - **Create account (F1.2).** The form asks for a name too, because an
   account needs one; About you starts with it. There is no "I agree to
   the Terms and Privacy Policy" box: the project has no terms page yet.
@@ -182,6 +180,10 @@ the app has a screen for this job, but in the old layout.
   main button is "Open Gmail" (or Outlook, Yahoo Mail, iCloud Mail,
   Proton Mail) for those addresses and is hidden for others. Resend
   waits one minute.
+- **Invite links while signed out.** The web app keeps the invite from
+  `/join/<token>` through sign-up and sign-in. The confirm link in the
+  email carries it too, so it works when the email opens another
+  browser. After setup, step 5 offers "Join <name>'s kitchen".
 - **Recovery.** Penpot has no boards for "Forgot password", its "Check
   your email" step or "New password". The app builds them in the same
   style. A server without email says so and asks people to contact the
@@ -192,9 +194,9 @@ the app has a screen for this job, but in the old layout.
   to the server that served it, so M1 names this page's server and
   **Go to my server** opens the other server's page. The native app
   checks the server and uses it after the app is opened again. The "On
-  my own server" text names only syncing, because households, MCP and
-  AI models wait for phases 5, 8 and 9. "Move later with one export
-  file" waits for phase 7.
+  my own server" text reads "Sync and households, on a server you run."
+  The board also names MCP and your own AI model, which wait for phases
+  9 and 8. "Move later with one export file" waits for phase 7.
 
 ## Product choices
 

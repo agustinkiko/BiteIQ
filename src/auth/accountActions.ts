@@ -1,6 +1,7 @@
 import { authClient } from "@/auth/authClient";
 import { RESET_LANDING_QUERY } from "@/auth/authLanding";
 import { serverOrigin } from "@/config/serverAddress";
+import { useInviteStore } from "@/services/inviteLink";
 
 export const MIN_PASSWORD_LENGTH = 12;
 export const MAX_PASSWORD_LENGTH = 128;
@@ -28,12 +29,22 @@ export type SignUpOutcome =
 export async function createAccount(input: SignUpInput): Promise<SignUpOutcome> {
   let result: AuthResult<{ token?: string | null }>;
   try {
-    result = await authClient.signUp.email({ ...input, callbackURL: `${serverOrigin()}/` });
+    result = await authClient.signUp.email({ ...input, callbackURL: afterVerifyUrl() });
   } catch {
     return { kind: "failed", message: CONNECTION_ERROR };
   }
   if (result.error) return { kind: "failed", message: signUpError(result.error) };
   return result.data?.token ? { kind: "signed-in" } : { kind: "check-email" };
+}
+
+/**
+ * Where the emailed link lands after it confirms the address. A pending
+ * invite rides along in the address, because the link may open in another
+ * browser that never saw the invite.
+ */
+function afterVerifyUrl(): string {
+  const invite = useInviteStore.getState().token;
+  return invite ? `${serverOrigin()}/join/${invite}` : `${serverOrigin()}/`;
 }
 
 function signUpError(error: NonNullable<AuthError>): string {
@@ -63,7 +74,7 @@ export async function resendVerification(email: string): Promise<SendOutcome> {
   try {
     const result: AuthResult<unknown> = await authClient.sendVerificationEmail({
       email,
-      callbackURL: `${serverOrigin()}/`
+      callbackURL: afterVerifyUrl()
     });
     if (!result.error) return { ok: true };
     return { ok: false, message: result.error.status === 429 ? TOO_MANY_TRIES : CONNECTION_ERROR };

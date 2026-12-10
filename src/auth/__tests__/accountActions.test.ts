@@ -6,6 +6,7 @@ import {
   resendVerification,
   resetPassword
 } from "@/auth/accountActions";
+import { useInviteStore } from "@/services/inviteLink";
 
 jest.mock("expo-secure-store", () => ({
   getItem: jest.fn(() => null),
@@ -22,6 +23,10 @@ beforeEach(() => {
   fetchMock.mockReset();
   global.fetch = fetchMock as typeof fetch;
 });
+
+afterEach(() => useInviteStore.getState().setToken(undefined));
+
+const inviteToken = "k".repeat(40);
 
 function answer(status: number, body: unknown) {
   fetchMock.mockResolvedValueOnce(
@@ -46,6 +51,15 @@ describe("createAccount", () => {
       url: "https://biteiq.test/api/auth/sign-up/email",
       body: { ...person, callbackURL: "https://biteiq.test/" }
     });
+  });
+
+  it("brings a pending kitchen invite back through the emailed link", async () => {
+    useInviteStore.getState().setToken(inviteToken);
+    answer(200, { token: null, user: { id: "u1" } });
+
+    await createAccount(person);
+
+    expect(sent().body.callbackURL).toBe(`https://biteiq.test/join/${inviteToken}`);
   });
 
   it("asks the person to check their email when the server sends no session", async () => {
@@ -90,6 +104,15 @@ describe("email links", () => {
       url: "https://biteiq.test/api/auth/send-verification-email",
       body: { email: "jo@example.test", callbackURL: "https://biteiq.test/" }
     });
+  });
+
+  it("keeps a pending kitchen invite in the link it sends again", async () => {
+    useInviteStore.getState().setToken(inviteToken);
+    answer(200, { status: true });
+
+    await resendVerification("jo@example.test");
+
+    expect(sent().body.callbackURL).toBe(`https://biteiq.test/join/${inviteToken}`);
   });
 
   it("saves a new password with the token from the link", async () => {
