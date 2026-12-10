@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
@@ -50,9 +50,12 @@ export function ProgressScreen({ navigation }: any) {
     queryFn: weightRepository.currentCheckIn,
     enabled: Boolean(userId)
   });
-  // Tabs stay mounted. Food logged elsewhere changes the burn estimate.
-  const refetchCheckIn = checkIn.refetch;
-  useEffect(() => navigation.addListener("focus", () => void refetchCheckIn()), [navigation, refetchCheckIn]);
+  // Tabs stay mounted. Food or weight logged elsewhere changes what this tab shows.
+  const queryClient = useQueryClient();
+  useEffect(
+    () => navigation.addListener("focus", () => void queryClient.invalidateQueries({ queryKey: ["weight", userId] })),
+    [navigation, queryClient, userId]
+  );
 
   const unit = weightUnit(profile.data?.measurementSystem);
   const latest = trend.data?.latest ?? null;

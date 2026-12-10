@@ -98,10 +98,13 @@ describe("weigh-ins and the weekly check-in", () => {
     const first = await request(userAId, "POST", "/api/weigh-ins", { clientId, localDate: "2026-12-09", weightKg: 79.4 });
     const retry = await request(userAId, "POST", "/api/weigh-ins", { clientId, localDate: "2026-12-09", weightKg: 79.4 });
     const replaced = await request(userAId, "POST", "/api/weigh-ins", { clientId: randomUUID(), localDate: "2026-12-09", weightKg: 79.1 });
+    // A late retry of the first save must not undo the second.
+    const lateRetry = await request(userAId, "POST", "/api/weigh-ins", { clientId, localDate: "2026-12-09", weightKg: 79.4 });
 
     expect(first.statusCode).toBe(200);
     expect(retry.json().weighIn).toEqual(first.json().weighIn);
     expect(replaced.json().weighIn).toMatchObject({ id: first.json().weighIn.id, weightKg: 79.1 });
+    expect(lateRetry.json().weighIn).toMatchObject({ id: first.json().weighIn.id, weightKg: 79.1 });
     const rows = await pool.query("SELECT weight_kg FROM weigh_ins WHERE user_id = $1 AND local_date = '2026-12-09'", [userAId]);
     expect(rows.rows).toEqual([{ weight_kg: "79.100" }]);
   });
