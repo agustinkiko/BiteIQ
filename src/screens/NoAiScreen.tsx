@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { useEffect } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { AppText } from "@/components/AppText";
@@ -9,6 +10,7 @@ import { Overline } from "@/components/Overline";
 import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { colors, spacing } from "@/config/theme";
+import { useAiSettings } from "@/hooks/usePhotoLogging";
 import { mealWord } from "@/services/amounts";
 import { RootStackParamList } from "@/types/navigation";
 
@@ -17,6 +19,19 @@ type Props = NativeStackScreenProps<RootStackParamList, "NoAi">;
 /** Photo logging is off (Penpot P9). Everything else works without AI. */
 export function NoAiScreen({ navigation, route }: Props) {
   const { mealType, date } = route.params;
+  const ready = useAiSettings().data?.ready === true;
+
+  // After setting up AI from here, Back lands on the camera, not on this screen.
+  // Waiting for focus keeps M2 open so its test can run first.
+  useEffect(() => {
+    if (!ready) return;
+    const openCamera = () => navigation.replace("PhotoCapture", { mealType, date });
+    if (navigation.isFocused()) {
+      openCamera();
+      return;
+    }
+    return navigation.addListener("focus", openCamera);
+  }, [ready, navigation, mealType, date]);
 
   return (
     <Screen contentStyle={styles.screen}>

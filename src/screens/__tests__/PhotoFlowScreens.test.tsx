@@ -224,6 +224,24 @@ describe("No AI (P9)", () => {
   });
 });
 
+describe("No AI, then set up (P9)", () => {
+  it("moves on to the camera once AI is ready", async () => {
+    fakeApi({ "GET /ai/settings": () => ok({ settings: { mode: "own_key", provider: "openrouter", baseUrl: null, model: "m", keySaved: true, keyLast4: "abcd", photoRetention: "thumbnail", ready: true, connectionLabel: "OpenRouter" } }) });
+    let focused = false;
+    const addListener = jest.fn((_event: string, _listener: () => void) => () => {});
+    const navigation = renderScreen((nav) => (
+      <NoAiScreen navigation={{ ...nav, isFocused: () => focused, addListener } as never} route={route("NoAi", { mealType: "dinner", date: DATE })} />
+    ));
+
+    // Still under M2 while the settings save: stay put until Back.
+    await waitFor(() => expect(addListener).toHaveBeenCalledWith("focus", expect.any(Function)));
+    expect(navigation.replace).not.toHaveBeenCalled();
+    focused = true;
+    addListener.mock.calls[0]![1]();
+    expect(navigation.replace).toHaveBeenCalledWith("PhotoCapture", { mealType: "dinner", date: DATE });
+  });
+});
+
 describe("Offline photos (P8)", () => {
   it("lists waiting photos honestly and opens a read one to check", async () => {
     fakeApi({ "POST /photos/read": () => ok({ reading: PLATE_READING }) });
