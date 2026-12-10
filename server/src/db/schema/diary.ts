@@ -17,6 +17,7 @@ import {
 import { assistantConnections } from "./assistants.js";
 import { user } from "./auth.js";
 import { foods } from "./foods.js";
+import { pots, recipes } from "./household.js";
 
 const utcTimestamp = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -57,6 +58,9 @@ export const foodEntries = pgTable(
     mealType: text("meal_type").notNull(),
     entryKind: text("entry_kind").default("food").notNull(),
     foodId: uuid("food_id").references(() => foods.id, { onDelete: "set null" }),
+    recipeId: uuid("recipe_id").references(() => recipes.id, { onDelete: "set null" }),
+    /** Set on a share of a pot. Grams taken from a pot are the sum over its entries. */
+    potId: uuid("pot_id").references(() => pots.id, { onDelete: "set null" }),
     foodNameSnapshot: text("food_name_snapshot").notNull(),
     brandSnapshot: text("brand_snapshot"),
     sourceSnapshot: jsonb("source_snapshot").notNull(),
@@ -108,9 +112,12 @@ export const foodEntries = pgTable(
       "food_entries_consumed_milliliters_positive",
       sql`${table.consumedMilliliters} is null or ${table.consumedMilliliters} > 0`,
     ),
+    index("food_entries_pot_id_idx")
+      .on(table.potId)
+      .where(sql`${table.potId} is not null`),
     check(
       "food_entries_entry_kind_shape_check",
-      sql`(${table.entryKind} = 'food' and ${table.servingSnapshot} is not null and ((${table.consumedGrams} is not null and ${table.consumedMilliliters} is null) or (${table.consumedGrams} is null and ${table.consumedMilliliters} is not null))) or (${table.entryKind} = 'quick_add' and ${table.foodId} is null and ${table.servingSnapshot} is null and ${table.consumedGrams} is null and ${table.consumedMilliliters} is null)`,
+      sql`(${table.entryKind} = 'food' and ${table.servingSnapshot} is not null and ${table.recipeId} is null and ${table.potId} is null and ((${table.consumedGrams} is not null and ${table.consumedMilliliters} is null) or (${table.consumedGrams} is null and ${table.consumedMilliliters} is not null))) or (${table.entryKind} = 'quick_add' and ${table.foodId} is null and ${table.servingSnapshot} is null and ${table.consumedGrams} is null and ${table.consumedMilliliters} is null and ${table.recipeId} is null and ${table.potId} is null) or (${table.entryKind} = 'recipe' and ${table.foodId} is null and ${table.servingSnapshot} is null and ${table.consumedGrams} is not null and ${table.consumedMilliliters} is null and ${table.potId} is null) or (${table.entryKind} = 'pot' and ${table.foodId} is null and ${table.servingSnapshot} is null and ${table.consumedGrams} is not null and ${table.consumedMilliliters} is null)`,
     ),
     check(
       "food_entries_calorie_snapshot_non_negative",

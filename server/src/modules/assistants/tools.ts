@@ -666,16 +666,26 @@ function entryResult(entry: DiaryEntryDto) {
     entry_id: entry.id,
     name: entry.foodNameSnapshot,
     ...(entry.brandSnapshot ? { brand: entry.brandSnapshot } : {}),
-    kind: entry.kind === "quick_add" ? "quick_add" : "food",
-    amount: entry.kind === "quick_add"
-      ? "estimate"
-      : entry.consumedGrams
-        ? `${round1(entry.consumedGrams)} g`
-        : `${new Decimal(entry.quantity).toString()} × ${entry.servingSnapshot.name}`,
+    kind: entry.kind,
+    amount: entryAmount(entry),
     calories: round1(entry.calorieSnapshot),
     ...macros(entry.nutrientSnapshot),
     ...(entry.assistant ? { added_by: entry.assistant.name } : {}),
   };
+}
+
+function entryAmount(entry: DiaryEntryDto): string {
+  switch (entry.kind) {
+    case "quick_add":
+      return "estimate";
+    case "recipe":
+    case "pot":
+      return `${round1(entry.consumedGrams)} g`;
+    case "food":
+      return entry.consumedGrams
+        ? `${round1(entry.consumedGrams)} g`
+        : `${new Decimal(entry.quantity).toString()} × ${entry.servingSnapshot.name}`;
+  }
 }
 
 function foodResult(food: CanonicalFood) {

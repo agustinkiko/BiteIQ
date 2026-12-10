@@ -1,10 +1,12 @@
-import { eq, type ExtractTablesWithRelations } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+
+import { desc, eq, type ExtractTablesWithRelations } from "drizzle-orm";
 import type { NodePgTransaction } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 
 import type { BiteIqDatabase } from "../../db/client.js";
 import * as schema from "../../db/schema/index.js";
-import { userGoals, userProfiles } from "../../db/schema/index.js";
+import { userGoals, userProfiles, weighIns } from "../../db/schema/index.js";
 import type {
   CalculatedGoal,
   GoalInput,
@@ -56,16 +58,34 @@ export function createGoalsRepository(db: BiteIqDatabase) {
       return goal ? withWarnings(goal) : null;
     },
 
+    /**
+     * Saves the goal. When its current weight differs from the latest
+     * weigh-in, or there is none yet, that weight is logged for `localDate`.
+     * So the weight from onboarding is the first weigh-in.
+     */
     async upsertGoal(
       userId: string,
       input: GoalInput,
       calculated: CalculatedGoal,
       dateOfBirth: string,
+      localDate: string,
     ) {
       const ownerId = authenticatedUserIdSchema.parse(userId);
-      return db.transaction((transaction) =>
-        saveGoal(transaction, ownerId, input, calculated, dateOfBirth),
-      );
+      return db.transaction(async (transaction) => {
+        const goal = await saveGoal(transaction, ownerId, input, calculated, dateOfBirth);
+        await logGoalWeight(transaction, ownerId, input.currentWeightKg, localDate);
+        return goal;
+      });
+    },
+
+    async setAdaptiveTarget(userId: string, enabled: boolean) {
+      const ownerId = authenticatedUserIdSchema.parse(userId);
+      const [goal] = await db
+        .update(userGoals)
+        .set({ adaptiveTarget: enabled, updatedAt: new Date() })
+        .where(eq(userGoals.userId, ownerId))
+        .returning();
+      return goal ? withWarnings(goal) : null;
     },
 
     async upsertProfileAndRecalculateGoal(
@@ -138,6 +158,36 @@ async function saveProfile(
     .returning();
 
   return saved!;
+}
+
+async function logGoalWeight(
+  transaction: GoalTransaction,
+  ownerId: string,
+  weightKg: number,
+  localDate: string,
+): Promise<void> {
+  const [latest] = await transaction
+    .select({ weightKg: weighIns.weightKg })
+    .from(weighIns)
+    .where(eq(weighIns.userId, ownerId))
+    .orderBy(desc(weighIns.localDate))
+    .limit(1);
+  if (latest && Math.abs(Number(latest.weightKg) - weightKg) < 0.0005) return;
+
+  const now = new Date();
+  await transaction
+    .insert(weighIns)
+    .values({
+      userId: ownerId,
+      clientId: randomUUID(),
+      localDate,
+      weightKg: weightKg.toFixed(3),
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: [weighIns.userId, weighIns.localDate],
+      set: { weightKg: weightKg.toFixed(3), updatedAt: now },
+    });
 }
 
 export async function saveGoal(

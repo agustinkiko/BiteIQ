@@ -12,6 +12,7 @@ import { ScreenTitle } from "@/components/ScreenTitle";
 import { DEVELOPMENT_PREVIEW, featureFlags } from "@/config/features";
 import { colors, radius, spacing } from "@/config/theme";
 import { assistantsRepository, AssistantsOverview } from "@/repositories/assistantsRepository";
+import { useHousehold } from "@/hooks/useHousehold";
 import { profileRepository } from "@/repositories/profileRepository";
 import { assistantsQueryKey } from "@/screens/AssistantsScreen";
 import { todayKey } from "@/services/dates";
@@ -27,7 +28,7 @@ type Row = {
   onPress?: () => void;
 };
 
-/** Me, after the Penpot board C5. The household, AI-for-photos and data-rights rows come in later phases. */
+/** Me, after the Penpot board C5. The AI-for-photos, plan and data-rights rows come in later phases. */
 export function MoreScreen({ navigation }: { navigation: any }) {
   const queryClient = useQueryClient();
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -48,6 +49,7 @@ export function MoreScreen({ navigation }: { navigation: any }) {
     enabled: Boolean(serverStateUserId)
   });
   const units = profileQuery.data?.measurementSystem;
+  const { household, isError: householdError } = useHousehold();
   const capturePreviewEnabled =
     featureFlags.mealPhoto.enabled ||
     featureFlags.barcode.enabled ||
@@ -56,6 +58,16 @@ export function MoreScreen({ navigation }: { navigation: any }) {
     featureFlags.naturalLanguageAi.enabled;
 
   const tracking: Row[] = [
+    {
+      icon: "people-outline",
+      title: "Household",
+      detail: household
+        ? `${household.name} · ${household.members.length} ${household.members.length === 1 ? "person" : "people"}`
+        : householdError
+          ? "Needs a connection"
+          : "Share recipes and pots",
+      onPress: () => navigation.navigate("Household")
+    },
     { icon: "flag-outline", title: "Goals", detail: goalSummary(goal, units), onPress: () => navigation.navigate("Goals") },
     {
       icon: "pie-chart-outline",
@@ -64,6 +76,7 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       onPress: () => navigation.navigate("Nutrition", { date: selectedDate || todayKey() })
     },
     { icon: "sparkles-outline", title: "Assistants", detail: assistantsSummary(assistantsQuery.data), onPress: () => navigation.navigate("Assistants") },
+    { icon: "shield-checkmark-outline", title: "Food sources", detail: household ? "USDA + shared recipes" : "USDA + your recipes" },
     ...(units ? [{ icon: "resize-outline" as const, title: "Units", detail: units === "metric" ? "Metric" : "Imperial" }] : []),
     ...(featureFlags.exercise.enabled
       ? [{ icon: "barbell-outline" as const, title: "Exercise", detail: DEVELOPMENT_PREVIEW, onPress: () => navigation.navigate("Exercise", { date: selectedDate || todayKey() }) }]

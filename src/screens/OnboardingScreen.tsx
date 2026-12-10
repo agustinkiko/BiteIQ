@@ -19,6 +19,8 @@ import { Screen } from "@/components/Screen";
 import { Segmented } from "@/components/Segmented";
 import { TextField } from "@/components/TextField";
 import { colors, dataColors, elevation, gradients, layout, motion, radius, spacing } from "@/config/theme";
+import { createClientId } from "@/repositories/diaryRepository";
+import { InvitePreview, householdRepository } from "@/repositories/householdRepository";
 import {
   GoalConfirmationRequiredError,
   ProfileConfirmationRequiredError,
@@ -29,6 +31,7 @@ import {
   feetAndInchesFromCentimeters,
   kilogramsFromPounds
 } from "@/services/goalPresentation";
+import { useInviteStore } from "@/services/inviteLink";
 import { useAppStore } from "@/store/useAppStore";
 import {
   captureUserSessionEpoch,
@@ -37,6 +40,7 @@ import {
 import {
   CalculatedGoal,
   GoalActivityLevel,
+  StoredGoal,
   GoalInput,
   GoalType,
   GoalWarning,
@@ -79,7 +83,7 @@ const schema = z
   });
 
 type FormValues = z.infer<typeof schema>;
-type Step = "about" | "goal" | "activity" | "profileSafety" | "target";
+type Step = "about" | "goal" | "activity" | "profileSafety" | "target" | "household";
 type SessionOwner = { userId: string; epoch: number };
 /** A target the server flagged, plus a gentler pace to compare it with. */
 type PaceCheck = { chosen: CalculatedGoal; gentler?: { rate: number; calculation: CalculatedGoal } };
@@ -148,6 +152,9 @@ function OnboardingContent({
   const [warningsAccepted, setWarningsAccepted] = useState(false);
   const [profileWarnings, setProfileWarnings] = useState<GoalWarning[]>([]);
   const [savedProfile, setSavedProfile] = useState<UserProfile>();
+  /** The goal saved on step 4. Onboarding ends after step 5, Household. */
+  const [savedGoal, setSavedGoal] = useState<StoredGoal>();
+  const finishing = useRef(false);
   const loadedProfileUserId = useRef<string>();
 
   const profileQuery = useQuery({
@@ -209,8 +216,9 @@ function OnboardingContent({
     });
   }, [getValues, profileQuery.data, reset, userId]);
 
+  // A person who already saved a goal skips setup. One who just saved it here still has step 5.
   useEffect(() => {
-    if (profileQuery.data && goalQuery.data && userId) {
+    if (profileQuery.data && goalQuery.data && userId && !finishing.current) {
       completeOnboarding(profileQuery.data, goalQuery.data, userId);
     }
   }, [completeOnboarding, goalQuery.data, profileQuery.data, userId]);
@@ -260,8 +268,10 @@ function OnboardingContent({
     },
     onSuccess: (result, { owner }) => {
       if (!result || !savedProfile || !isSessionOwnerCurrent(owner, liveUserId)) return;
+      finishing.current = true;
       queryClient.setQueryData(["goal", owner.userId], result.goal);
-      completeOnboarding(savedProfile, result.goal, owner.userId);
+      setSavedGoal(result.goal);
+      setStep("household");
     },
     onError: (error, { owner }) => {
       if (!isSessionOwnerCurrent(owner, liveUserId)) return;
@@ -490,6 +500,17 @@ function OnboardingContent({
           </StepBody>
         ) : null}
 
+        {step === "household" && savedProfile && savedGoal && userId ? (
+          <HouseholdStep
+            userId={userId}
+            onDone={() => {
+              if (isSessionOwnerCurrent({ userId, epoch: captureUserSessionEpoch(userId) }, liveUserId)) {
+                completeOnboarding(savedProfile, savedGoal, userId);
+              }
+            }}
+          />
+        ) : null}
+
         {step === "target" && calculation ? (
           <StepBody
             title="Your starting target"
@@ -513,8 +534,8 @@ function OnboardingContent({
             <View style={styles.note}>
               <Ionicons name="sparkles-outline" size={18} color={colors.accent} />
               <View style={styles.noteCopy}>
-                <AppText weight="700">A starting point</AppText>
-                <AppText variant="small" color={colors.muted}>Burn formulas are rough. Your logs and weigh-ins will show how close this is.</AppText>
+                <AppText weight="700">This gets smarter</AppText>
+                <AppText variant="small" color={colors.muted}>After 2–3 weeks of logs and weigh-ins, OpenBowl learns your real burn and suggests a new target each Monday.</AppText>
               </View>
             </View>
           </StepBody>
@@ -543,7 +564,7 @@ function OnboardingContent({
   );
 }
 
-const STEP_COUNT = 4;
+const STEP_COUNT = 5;
 
 function captureSessionOwner(userId: string | undefined): SessionOwner | undefined {
   return userId ? { userId, epoch: captureUserSessionEpoch(userId) } : undefined;
@@ -606,15 +627,137 @@ function deviceCountry(): string {
 }
 
 function previousStep(step: Step): Step | undefined {
-  return ({ about: undefined, goal: "about", activity: "goal", profileSafety: "about", target: "activity" } as const)[step];
+  // The goal is saved before Household, so there is no going back from it.
+  return ({ about: undefined, goal: "about", activity: "goal", profileSafety: "about", target: "activity", household: undefined } as const)[step];
 }
 
 function stepNumber(step: Step): number {
-  return ({ about: 1, goal: 2, activity: 3, profileSafety: 1, target: 4 })[step];
+  return ({ about: 1, goal: 2, activity: 3, profileSafety: 1, target: 4, household: 5 })[step];
 }
 
 function stepTitle(step: Step): string {
-  return ({ about: "About you", goal: "Your goal", activity: "Activity", profileSafety: "About you", target: "Your target" })[step];
+  return ({ about: "About you", goal: "Your goal", activity: "Activity", profileSafety: "About you", target: "Your target", household: "Household" })[step];
+}
+
+type KitchenChoice = "join" | "start" | "alone";
+
+/** Step 5 (Penpot F1.8): join the kitchen of an invite, start one, or cook alone for now. */
+function HouseholdStep({ userId, onDone }: { userId: string; onDone: () => void }) {
+  const token = useInviteStore((state) => state.token);
+  const setToken = useInviteStore((state) => state.setToken);
+  const invite = useQuery<InvitePreview>({
+    queryKey: ["household", userId, "invite", token ?? "none"],
+    enabled: Boolean(token),
+    retry: false,
+    queryFn: () => householdRepository.previewInvite(token!)
+  });
+  const preview: InvitePreview | undefined = invite.data;
+  const [choice, setChoice] = useState<KitchenChoice>();
+  const picked: KitchenChoice = choice ?? (preview ? "join" : "alone");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  // The same id goes out on a retry, so a second tap never makes two kitchens.
+  const kitchenId = useRef(createClientId());
+
+  async function finish() {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      if (picked === "join" && token) {
+        await householdRepository.join(token);
+        setToken(undefined);
+      } else if (picked === "start") {
+        await householdRepository.create(kitchenId.current);
+      } else if (token) {
+        setToken(undefined);
+      }
+      onDone();
+    } catch (failure) {
+      setError(failure instanceof Error ? `${failure.message} You can also pick “Just me for now”.` : "That did not work. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <StepBody
+      title="Who do you cook with?"
+      action={
+        <Button
+          label={busy ? "One moment…" : picked === "join" ? "Join kitchen & start" : picked === "start" ? "Start kitchen & start" : "Start tracking"}
+          disabled={busy}
+          onPress={() => void finish()}
+        />
+      }
+    >
+      <View style={styles.options}>
+        {token && invite.isLoading ? (
+          <View style={styles.loadingRow}>
+            <ActivityIndicator color={colors.primary} />
+            <AppText variant="small" color={colors.muted}>Checking your invite…</AppText>
+          </View>
+        ) : null}
+        {preview ? (
+          <KitchenOption
+            icon={<View style={styles.kitchenInitial}><GradientFill gradient={gradients.action} fill /><AppText weight="700" color={colors.onPrimary}>{preview.inviterName.slice(0, 1).toUpperCase()}</AppText></View>}
+            title={`Join ${preview.inviterName}'s kitchen`}
+            detail={`${preview.kitchenName} · ${preview.recipeCount} shared ${preview.recipeCount === 1 ? "recipe" : "recipes"}`}
+            selected={picked === "join"}
+            onPress={() => setChoice("join")}
+          />
+        ) : null}
+        {token && invite.isError ? (
+          <AppText variant="small" color={colors.muted}>
+            {invite.error instanceof Error ? invite.error.message : "That invite link does not work."}
+          </AppText>
+        ) : null}
+        <KitchenOption
+          icon={<View style={[styles.kitchenIcon, styles.kitchenIconWarm]}><Ionicons name="basket-outline" size={20} color={colors.primaryDeep} /></View>}
+          title="Start a new kitchen"
+          detail="Invite people after setup"
+          selected={picked === "start"}
+          onPress={() => setChoice("start")}
+        />
+        <KitchenOption
+          icon={<View style={styles.kitchenIcon}><Ionicons name="person-outline" size={20} color={colors.ink} /></View>}
+          title="Just me for now"
+          detail="You can join or start one later"
+          selected={picked === "alone"}
+          onPress={() => setChoice("alone")}
+        />
+      </View>
+      <View style={styles.privateNote}>
+        <Ionicons name="lock-closed-outline" size={18} color={colors.successDeep} />
+        <View style={styles.noteCopy}>
+          <AppText weight="700" color={colors.successDeep}>Your diary stays yours</AppText>
+          <AppText variant="small">Kitchens share recipes and pots. Never your diary, goals or weight.</AppText>
+        </View>
+      </View>
+      {error ? <AppText accessibilityRole="alert" color={colors.danger}>{error}</AppText> : null}
+    </StepBody>
+  );
+}
+
+function KitchenOption({ icon, title, detail, selected, onPress }: { icon: ReactNode; title: string; detail: string; selected: boolean; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="radio" accessibilityLabel={title} accessibilityState={{ checked: selected }} onPress={onPress}>
+      <Card style={[styles.option, selected ? styles.optionSelected : null]}>
+        {icon}
+        <View style={styles.optionCopy}>
+          <AppText weight="700">{title}</AppText>
+          <AppText variant="small" color={colors.muted}>{detail}</AppText>
+        </View>
+        <View style={[styles.radio, selected ? styles.radioSelected : null]}>
+          {selected ? (
+            <GradientFill gradient={gradients.action} style={styles.radioDot}>
+              <Ionicons name="checkmark" size={16} color={colors.onPrimary} style={styles.radioCheck} />
+            </GradientFill>
+          ) : null}
+        </View>
+      </Card>
+    </Pressable>
+  );
 }
 
 function formatRate(rate: number, unit: string): string {
@@ -919,5 +1062,10 @@ const styles = StyleSheet.create({
   progressFill: { height: "100%", borderRadius: radius.pill, overflow: "hidden" },
   status: { justifyContent: "center" },
   statusCard: { gap: spacing.lg },
-  loadingRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm }
+  loadingRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  kitchenIcon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceRaised },
+  kitchenIconWarm: { backgroundColor: colors.primarySoft },
+  kitchenInitial: { width: 40, height: 40, borderRadius: 20, overflow: "hidden", alignItems: "center", justifyContent: "center" },
+  radioCheck: { alignSelf: "center", marginTop: 4 },
+  privateNote: { flexDirection: "row", gap: spacing.md, padding: spacing.lg, borderRadius: radius.card, backgroundColor: colors.successSoft }
 });

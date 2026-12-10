@@ -8,10 +8,13 @@ import { ApiError, ErrorCode } from "../../errors.js";
 import {
   copyDiarySchema,
   createDiaryEntrySchema,
+  createPotShareSchema,
   createQuickAddSchema,
+  createRecipePortionSchema,
   diaryDateParamsSchema,
   diaryEntryParamsSchema,
   updateDiaryEntrySchema,
+  updatePortionSchema,
   updateQuickAddSchema,
 } from "./contracts.js";
 import {
@@ -65,6 +68,39 @@ export const diaryRoutes: FastifyPluginAsync<DiaryRoutesOptions> = async (
     const input = parseInput(updateQuickAddSchema, request.body);
     const diary = await withRepositoryErrors(() =>
       repository.updateQuickAdd(user.id, params.id, input),
+    );
+    if (!diary) throw entryNotFound();
+    return { diary };
+  });
+
+  app.post("/api/diary/:date/recipe-portions", async (request) => {
+    const user = await resolveUser(request);
+    parseInput(diaryDateParamsSchema, request.params);
+    const input = parseInput(createRecipePortionSchema, request.body);
+    return {
+      diary: await withRepositoryErrors(() =>
+        repository.createRecipePortion(user.id, input),
+      ),
+    };
+  });
+
+  app.post("/api/diary/:date/pot-shares", async (request) => {
+    const user = await resolveUser(request);
+    parseInput(diaryDateParamsSchema, request.params);
+    const input = parseInput(createPotShareSchema, request.body);
+    return {
+      diary: await withRepositoryErrors(() =>
+        repository.createPotShare(user.id, input),
+      ),
+    };
+  });
+
+  app.patch("/api/diary/portions/:id", async (request) => {
+    const user = await resolveUser(request);
+    const params = parseInput(diaryEntryParamsSchema, request.params);
+    const input = parseInput(updatePortionSchema, request.body);
+    const diary = await withRepositoryErrors(() =>
+      repository.updatePortion(user.id, params.id, input),
     );
     if (!diary) throw entryNotFound();
     return { diary };
@@ -129,6 +165,15 @@ async function withRepositoryErrors<T>(operation: () => Promise<T>): Promise<T> 
         ErrorCode.FOOD_NOT_FOUND,
         "That food is no longer available. Search again.",
       );
+    }
+    if (error.code === "RECIPE_NOT_FOUND") {
+      throw new ApiError(404, ErrorCode.RECIPE_NOT_FOUND, error.message);
+    }
+    if (error.code === "POT_NOT_FOUND") {
+      throw new ApiError(404, ErrorCode.POT_NOT_FOUND, error.message);
+    }
+    if (error.code === "POT_TOO_SMALL") {
+      throw new ApiError(409, ErrorCode.POT_TOO_SMALL, error.message);
     }
     throw new ApiError(400, ErrorCode.INVALID_INPUT, error.message);
   }

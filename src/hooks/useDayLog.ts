@@ -54,8 +54,11 @@ export function useDayLog(date?: string) {
       pendingCount: server.pendingCount,
       createEntry: server.createEntry,
       createQuickAdd: server.createQuickAdd,
+      createRecipePortion: server.createRecipePortion,
+      createPotShare: server.createPotShare,
       updateEntry: server.updateEntry,
       updateQuickAdd: server.updateQuickAdd,
+      updatePortion: server.updatePortion,
       deleteEntry: server.deleteEntry,
       copyFrom: server.copyFrom
     };

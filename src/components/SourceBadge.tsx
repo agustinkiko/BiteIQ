@@ -53,6 +53,18 @@ export function AssistantBadge({ name }: { name: string }) {
   );
 }
 
+/** "Shared pot" or "Shared recipe": food that came from the kitchen. */
+export function KitchenBadge({ label }: { label: string }) {
+  return (
+    <View style={[styles.badge, styles.kitchen]}>
+      <Ionicons name="basket-outline" size={12} color={colors.primaryDeep} />
+      <AppText variant="tiny" weight="700" color={colors.primaryDeep}>
+        {label}
+      </AppText>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   badge: {
     alignSelf: "flex-start",
@@ -65,5 +77,6 @@ const styles = StyleSheet.create({
   },
   verified: { backgroundColor: colors.successSoft },
   plain: { backgroundColor: colors.surfaceRaised },
+  kitchen: { backgroundColor: colors.primarySoft },
   assistant: { backgroundColor: colors.primarySoft }
 });

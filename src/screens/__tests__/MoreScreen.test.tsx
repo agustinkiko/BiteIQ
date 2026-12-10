@@ -4,12 +4,14 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 import { authClient } from "@/auth/authClient";
 import { defaultGoal, defaultUser } from "@/config/defaults";
 import { assistantsRepository } from "@/repositories/assistantsRepository";
+import { householdRepository } from "@/repositories/householdRepository";
 import { profileRepository } from "@/repositories/profileRepository";
 import { MoreScreen } from "@/screens/MoreScreen";
 import { useAppStore } from "@/store/useAppStore";
 import { useOfflineStore } from "@/store/useOfflineStore";
 
-jest.mock("@/auth/authClient", () => ({ authClient: { signOut: jest.fn() } }));
+jest.mock("@/auth/authClient", () => ({ authClient: { signOut: jest.fn(), useSession: () => ({ data: { user: { id: "more-screen-user" } } }) } }));
+jest.mock("@/repositories/householdRepository", () => ({ ...jest.requireActual("@/repositories/householdRepository"), householdRepository: { get: jest.fn() } }));
 jest.mock("@/repositories/profileRepository", () => ({ profileRepository: { get: jest.fn() } }));
 jest.mock("@/repositories/assistantsRepository", () => ({ assistantsRepository: { overview: jest.fn() } }));
 
@@ -40,6 +42,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(profileRepository.get).mockResolvedValue(null);
   jest.mocked(assistantsRepository.overview).mockResolvedValue({ mcpUrl: "https://x.test/api/mcp", allowedScopes: [], connections: [] });
+  jest.mocked(householdRepository.get).mockResolvedValue(null);
   useAppStore.setState({
     hasCompletedOnboarding: true,
     serverStateUserId: userId,
@@ -102,4 +105,27 @@ it("shows calories alone when no pace is stored", () => {
   useAppStore.setState({ goal: { ...useAppStore.getState().goal, weeklyRateKg: undefined } });
   renderMore();
   expect(screen.getByText("1,731 kcal")).toBeTruthy();
+});
+
+it("shows the kitchen on the Household row and opens it", async () => {
+  jest.mocked(householdRepository.get).mockResolvedValue({
+    id: "kitchen-1",
+    name: "Our kitchen",
+    role: "owner",
+    members: [
+      { userId, name: "Alice", role: "owner", joinedAt: "2026-09-01T00:00:00.000Z", isYou: true },
+      { userId: "mia", name: "Mia", role: "member", joinedAt: "2026-09-02T00:00:00.000Z", isYou: false }
+    ],
+    recipeCount: 2,
+    openPotCount: 0
+  });
+  const navigation = { navigate: jest.fn() };
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  render(<QueryClientProvider client={client}><MoreScreen navigation={navigation} /></QueryClientProvider>);
+
+  expect(screen.getByText("Share recipes and pots")).toBeTruthy();
+  expect(await screen.findByText("Our kitchen · 2 people")).toBeTruthy();
+  expect(screen.getByText("USDA + shared recipes")).toBeTruthy();
+  fireEvent.press(screen.getByText("Household"));
+  expect(navigation.navigate).toHaveBeenCalledWith("Household");
 });
