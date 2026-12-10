@@ -52,6 +52,9 @@ export type RootStackParamList = {
   };
   Goals: undefined;
   Assistant: undefined;
+  /** Assistants over MCP (M3) and what they did (M5). */
+  Assistants: undefined;
+  AssistantActivity: undefined;
   Settings: undefined;
 };
 

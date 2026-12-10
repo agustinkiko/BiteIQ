@@ -14,7 +14,9 @@ import { colors, elevation, fonts, gradients, motion } from "@/config/theme";
 import { useOfflineDiaryLifecycle } from "@/hooks/useServerDayLog";
 import { AddMealScreen } from "@/screens/AddMealScreen";
 import { AIReviewScreen } from "@/screens/AIReviewScreen";
+import { AssistantActivityScreen } from "@/screens/AssistantActivityScreen";
 import { AssistantScreen } from "@/screens/AssistantScreen";
+import { AssistantsScreen } from "@/screens/AssistantsScreen";
 import { DiaryScreen } from "@/screens/DiaryScreen";
 import { ExerciseScreen } from "@/screens/ExerciseScreen";
 import { FoodDetailScreen } from "@/screens/FoodDetailScreen";
@@ -57,6 +59,8 @@ export function AppNavigator() {
       <Stack.Screen name="Nutrition" component={NutritionScreen} />
       {featureFlags.exercise.enabled ? <Stack.Screen name="Exercise" component={ExerciseScreen} /> : null}
       <Stack.Screen name="Goals" component={GoalsScreen} />
+      <Stack.Screen name="Assistants" component={AssistantsScreen} />
+      <Stack.Screen name="AssistantActivity" component={AssistantActivityScreen} />
       {featureFlags.naturalLanguageAi.enabled ? <Stack.Screen name="Assistant" component={AssistantScreen} /> : null}
       {featureFlags.aiProviderConfig.enabled ? <Stack.Screen name="Settings" component={SettingsScreen} /> : null}
     </Stack.Navigator>

@@ -11,7 +11,9 @@ import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { DEVELOPMENT_PREVIEW, featureFlags } from "@/config/features";
 import { colors, radius, spacing } from "@/config/theme";
+import { assistantsRepository, AssistantsOverview } from "@/repositories/assistantsRepository";
 import { profileRepository } from "@/repositories/profileRepository";
+import { assistantsQueryKey } from "@/screens/AssistantsScreen";
 import { todayKey } from "@/services/dates";
 import { poundsFromKilograms } from "@/services/goalPresentation";
 import { useAppStore } from "@/store/useAppStore";
@@ -25,7 +27,7 @@ type Row = {
   onPress?: () => void;
 };
 
-/** Me, after the Penpot board C5. The plan, household and data-rights rows come in later phases. */
+/** Me, after the Penpot board C5. The household, AI-for-photos and data-rights rows come in later phases. */
 export function MoreScreen({ navigation }: { navigation: any }) {
   const queryClient = useQueryClient();
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -38,6 +40,11 @@ export function MoreScreen({ navigation }: { navigation: any }) {
   const profileQuery = useQuery({
     queryKey: ["profile", serverStateUserId],
     queryFn: profileRepository.get,
+    enabled: Boolean(serverStateUserId)
+  });
+  const assistantsQuery = useQuery({
+    queryKey: assistantsQueryKey(serverStateUserId),
+    queryFn: assistantsRepository.overview,
     enabled: Boolean(serverStateUserId)
   });
   const units = profileQuery.data?.measurementSystem;
@@ -56,6 +63,7 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       detail: "Daily nutrients, macro split, and 7-day calories",
       onPress: () => navigation.navigate("Nutrition", { date: selectedDate || todayKey() })
     },
+    { icon: "sparkles-outline", title: "Assistants", detail: assistantsSummary(assistantsQuery.data), onPress: () => navigation.navigate("Assistants") },
     ...(units ? [{ icon: "resize-outline" as const, title: "Units", detail: units === "metric" ? "Metric" : "Imperial" }] : []),
     ...(featureFlags.exercise.enabled
       ? [{ icon: "barbell-outline" as const, title: "Exercise", detail: DEVELOPMENT_PREVIEW, onPress: () => navigation.navigate("Exercise", { date: selectedDate || todayKey() }) }]
@@ -126,6 +134,14 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       </View>
     </Screen>
   );
+}
+
+/** "Claude connected", or what to do when nothing is. */
+function assistantsSummary(overview: AssistantsOverview | undefined): string {
+  const names = overview?.connections.map((connection) => connection.name) ?? [];
+  if (names.length === 0) return "Connect an AI assistant";
+  if (names.length === 1) return `${names[0]} connected`;
+  return `${names.length} assistants connected`;
 }
 
 /** "2,100 kcal · lose 0.5 kg/wk", in the person's units. */

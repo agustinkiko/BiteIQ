@@ -10,7 +10,7 @@ export function clearUserSessionData(queryClient: QueryClient, userId: string) {
     predicate: (query) => {
       const root = query.queryKey[0];
       if (root === "diary") return query.queryKey[1] === userId;
-      if (root === "profile" || root === "goal") {
+      if (root === "profile" || root === "goal" || root === "assistants") {
         return query.queryKey.length === 1 || query.queryKey[1] === userId;
       }
       return false;
@@ -26,7 +26,7 @@ export function clearSignedOutSessionData(queryClient: QueryClient, storedUserId
   queryClient.removeQueries({
     predicate: (query) => {
       const root = query.queryKey[0];
-      return root === "diary" || root === "profile" || root === "goal";
+      return root === "diary" || root === "profile" || root === "goal" || root === "assistants" || root === "approval";
     }
   });
   useOfflineStore.getState().clearAllUsers();

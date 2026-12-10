@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 
 import { authClient } from "@/auth/authClient";
 import { defaultGoal, defaultUser } from "@/config/defaults";
+import { assistantsRepository } from "@/repositories/assistantsRepository";
 import { profileRepository } from "@/repositories/profileRepository";
 import { MoreScreen } from "@/screens/MoreScreen";
 import { useAppStore } from "@/store/useAppStore";
@@ -10,20 +11,35 @@ import { useOfflineStore } from "@/store/useOfflineStore";
 
 jest.mock("@/auth/authClient", () => ({ authClient: { signOut: jest.fn() } }));
 jest.mock("@/repositories/profileRepository", () => ({ profileRepository: { get: jest.fn() } }));
+jest.mock("@/repositories/assistantsRepository", () => ({ assistantsRepository: { overview: jest.fn() } }));
 
 const userId = "more-screen-user";
 const date = "2026-09-19";
 
-function renderMore() {
+function renderMore(navigation = { navigate: jest.fn() }) {
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
   client.setQueryData(["diary", userId, date], { private: true });
-  render(<QueryClientProvider client={client}><MoreScreen navigation={{ navigate: jest.fn() }} /></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><MoreScreen navigation={navigation} /></QueryClientProvider>);
   return client;
 }
+
+it("shows the Assistants row with who is connected, and opens Assistants", async () => {
+  jest.mocked(assistantsRepository.overview).mockResolvedValue({
+    mcpUrl: "https://x.test/api/mcp",
+    allowedScopes: ["diary:read"],
+    connections: [{ id: "c1", name: "Claude", scopes: ["diary:read"], lastUsedAt: null, createdAt: "2026-11-24T04:00:00.000Z" }]
+  });
+  const navigation = { navigate: jest.fn() };
+  renderMore(navigation);
+  expect(await screen.findByText("Claude connected")).toBeTruthy();
+  fireEvent.press(screen.getByText("Assistants"));
+  expect(navigation.navigate).toHaveBeenCalledWith("Assistants");
+});
 
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(profileRepository.get).mockResolvedValue(null);
+  jest.mocked(assistantsRepository.overview).mockResolvedValue({ mcpUrl: "https://x.test/api/mcp", allowedScopes: [], connections: [] });
   useAppStore.setState({
     hasCompletedOnboarding: true,
     serverStateUserId: userId,
