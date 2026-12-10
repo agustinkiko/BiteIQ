@@ -29,6 +29,13 @@
       "when": 1796288400000,
       "tag": "0003_quick_add_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796900500000,
+      "tag": "0009_sign_up",
+      "breakpoints": true
     }
   ]
 }

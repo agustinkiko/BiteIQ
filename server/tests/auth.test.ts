@@ -277,6 +277,8 @@ describe("server composition", () => {
         auth,
         clientOrigins: config.clientOrigins,
         googleSignIn: false,
+        signUp: "closed",
+        emailEnabled: false,
         nutritionProviders,
         checkDatabaseHealth: expect.any(Function),
       },
@@ -288,6 +290,34 @@ describe("server composition", () => {
     await runtime.shutdown("SIGTERM");
     expect(close).toHaveBeenCalledOnce();
     expect(end).toHaveBeenCalledOnce();
+  });
+});
+
+describe("server composition with email", () => {
+  it("gives auth a mailer and tells the app that email works", async () => {
+    const config: ServerConfig = {
+      ...testServerConfig(),
+      signUp: "open",
+      mail: { host: "127.0.0.1", port: 2525, secure: false, from: "no-reply@example.test" },
+    };
+    const createAuth = vi.fn(() => ({}) as never);
+    const buildOptions: BuildAppOptions[] = [];
+
+    await startServer(config, {
+      createDb: () => ({ execute: vi.fn(), $client: { end: vi.fn() } }) as never,
+      createAuth,
+      createNutritionRegistry: () => ({}) as never,
+      buildApp: async (options: BuildAppOptions) => {
+        buildOptions.push(options);
+        return { close: vi.fn(), listen: vi.fn(), log: { info: vi.fn() } } as never;
+      },
+    });
+
+    expect(createAuth).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ signUp: "open", mailer: { send: expect.any(Function) } }),
+    );
+    expect(buildOptions[0]).toMatchObject({ signUp: "open", emailEnabled: true });
   });
 });
 
@@ -442,5 +472,6 @@ function testServerConfig(): ServerConfig {
     authSecret: "test-secret-that-is-at-least-thirty-two-characters",
     appUrl: "http://127.0.0.1:4000",
     clientOrigins: ["http://localhost:8081"],
+    signUp: "closed",
   };
 }

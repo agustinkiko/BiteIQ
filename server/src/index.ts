@@ -7,6 +7,7 @@ import { buildApp } from "./app.js";
 import { createAuth } from "./auth/auth.js";
 import { loadConfig, type ServerConfig } from "./config.js";
 import { createDb } from "./db/client.js";
+import { createSmtpMailer } from "./mail/mailer.js";
 import { createNutritionRegistry } from "./providers/nutrition/registry.js";
 
 type DatabaseClient = {
@@ -48,13 +49,26 @@ export async function startServer(
   let app: FastifyInstance | undefined;
 
   try {
-    const auth = dependencies.createAuth(db, config);
+    const mailer = config.mail
+      ? createSmtpMailer(config.mail, (failure) => {
+          // The app logger does not exist yet. The record names no address or link.
+          process.stderr.write(
+            `${JSON.stringify({ level: 50, time: Date.now(), code: failure.code, msg: "email not sent" })}\n`,
+          );
+        })
+      : undefined;
+    const auth = dependencies.createAuth(db, {
+      ...config,
+      ...(mailer ? { mailer } : {}),
+    });
     const nutritionProviders = dependencies.createNutritionRegistry(config);
     app = await dependencies.buildApp({
       auth,
       db,
       clientOrigins: config.clientOrigins,
       googleSignIn: config.google !== undefined,
+      signUp: config.signUp,
+      emailEnabled: mailer !== undefined,
       nutritionProviders,
       checkDatabaseHealth: async () => {
         await db.execute(sql`select 1`);

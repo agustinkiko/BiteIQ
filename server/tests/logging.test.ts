@@ -96,6 +96,46 @@ describe("request logging", () => {
     expect(serializedLogs).not.toContain("private diary breakfast notes");
   });
 
+  it("never writes a sign-in link or its token", async () => {
+    const chunks: string[] = [];
+    const stream = new Writable({
+      write(chunk, _encoding, callback) {
+        chunks.push(chunk.toString());
+        callback();
+      },
+    });
+    app = await buildApp({ logger: { level: "info", stream } });
+    app.get("/api/auth/diagnostic", async (request) => {
+      request.log.error(
+        {
+          token: "private-token-value",
+          url: "https://app.example.test/api/auth/verify-email?token=private-link-token",
+          callbackURL: "https://app.example.test/?token=private-callback-token",
+          redirectTo: "https://app.example.test/?reset=1",
+          newPassword: "private-new-password",
+          req: { url: "/api/auth/verify-email?token=private-request-token" },
+        },
+        "diagnostic record",
+      );
+      return { ok: true };
+    });
+
+    await app.inject({ method: "GET", url: "/api/auth/diagnostic" });
+
+    const serializedLogs = chunks.join("");
+    expect(serializedLogs).toContain("diagnostic record");
+    for (const secret of [
+      "private-token-value",
+      "private-link-token",
+      "private-callback-token",
+      "reset=1",
+      "private-new-password",
+      "private-request-token",
+    ]) {
+      expect(serializedLogs).not.toContain(secret);
+    }
+  });
+
   it("rejects request bodies larger than 64 KiB", async () => {
     app = await buildApp({ logger: false });
     app.post("/api/health/body-limit", async () => ({ ok: true }));
