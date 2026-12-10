@@ -5,6 +5,11 @@ import { Pool } from "pg";
 
 import { createDb } from "../../src/db/client.js";
 
+// One port per local stack, so several worktrees can test at once (see scripts/dev/local-stack.sh).
+const localTestPorts = new Set(
+  Array.from({ length: 8 }, (_, slot) => String(55432 + slot)),
+);
+
 export const integrationDatabaseUrl =
   validateTestDatabaseUrl(
     process.env.TEST_DATABASE_URL ??
@@ -22,12 +27,12 @@ export function validateTestDatabaseUrl(databaseUrl: string): string {
   const databaseName = decodeURIComponent(parsed.pathname.slice(1));
   const isSafe = parsed.protocol === "postgresql:"
     && parsed.hostname === "127.0.0.1"
-    && parsed.port === "55432"
+    && localTestPorts.has(parsed.port)
     && databaseName.endsWith("_test");
 
   if (!isSafe) {
     throw new Error(
-      "Refusing unsafe integration database: use 127.0.0.1:55432 and a database ending in _test",
+      "Refusing unsafe integration database: use 127.0.0.1, a port from 55432 to 55439 and a database ending in _test",
     );
   }
 
@@ -109,7 +114,7 @@ function assertSafePool(pool: Pool): void {
 
   if (
     host !== "127.0.0.1"
-    || port !== 55432
+    || !localTestPorts.has(String(port))
     || typeof database !== "string"
     || !database.endsWith("_test")
   ) {
