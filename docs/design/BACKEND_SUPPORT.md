@@ -28,11 +28,12 @@ grep -rnoE "app\.(get|post|put|patch|delete|all)\(\s*\"[^\"]+" src --include=*.t
 | Sign in | `/api/auth/*` (email and password, Google for allowed addresses), `GET /api/auth/sign-in-methods` |
 | Sign up | `POST /api/auth/sign-up/email` answers 403. Accounts are made with a server script. |
 | Profile | `GET /api/me`, `PATCH /api/me` |
+| Account data | `GET /api/me/export`, `DELETE /api/me` |
 | Goals | `GET /api/goals`, `POST /api/goals/calculate`, `PUT /api/goals` |
 | Diary | `GET /api/diary/:date`, `POST /api/diary/:date/entries`, `PATCH /api/diary/entries/:id`, `DELETE /api/diary/entries/:id` |
 | Quick add | `POST /api/diary/:date/quick-add`, `PATCH /api/diary/quick-add/:id` |
 | Copy | `POST /api/diary/:date/copy`, `GET /api/diary/:date/previous-meals` |
-| Foods | `GET /api/foods/search`, `GET /api/foods/:id`, `GET /api/foods/usual`, `GET /api/foods/cooking-fats` |
+| Foods | `GET /api/foods/search`, `GET /api/foods/:id`, `GET /api/foods/usual`, `GET /api/foods/cooking-fats`, `GET /api/foods/sources` |
 
 The live web build hides every unfinished feature. `deploy/web.Dockerfile`
 sets `EXPO_PUBLIC_ENABLE_PREVIEWS=false`, so no live button calls a
@@ -133,9 +134,9 @@ No recipe screen is designed yet. Every step needs phase 5.
 | Units | C5 | `PATCH /api/me` | Live |
 | **Sign out** | C5 | `/api/auth/sign-out` | Live |
 | Household | C5 | No households | Phase 5 |
-| Food sources | C5 | USDA search is live. No settings route. | Phase 5 |
-| **Export my data** | C5 | No export | Phase 7 |
-| **Delete account** | C5 | No delete | Phase 7 |
+| Food sources | C5 | `GET /api/foods/sources` (read-only). Shared recipes as a source need phase 5. | Live |
+| **Export my data**, File ready | C5 | `GET /api/me/export`: one JSON file, 10 a minute | Live |
+| **Delete account**, Confirm | C5 | `DELETE /api/me` with DELETE or the email, 10 a minute. It deletes right away, so the app has no "Scheduled" step. | Live |
 | AI for photos | C5, M2 | No AI settings | Phase 8 |
 | Assistants | C5, M3 | No MCP endpoint | Phase 9 |
 | Manage plan, billing | Flow map only | None | Later |

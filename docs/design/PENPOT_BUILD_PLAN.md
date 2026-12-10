@@ -67,7 +67,7 @@ the app has a screen for this job, but in the old layout.
 | C2 | Diary | Built | 3 |
 | C3 | Nutrition | Built | 3 |
 | C4 | Goals | Built | 3 |
-| C5 | Me | Built (3 of the rows, see below) | 3 |
+| C5 | Me | Built (all rows but Household, AI for photos and Assistants, see below) | 3, 7 |
 | E1 | First day | Built | 3, 4 |
 | E2 | No match | Built (quick add only, see below) | 4 |
 | E3 | Offline | Built | 4 |
@@ -132,9 +132,21 @@ the app has a screen for this job, but in the old layout.
 - **Goals (C4).** There is no "Adaptive" switch or weekly check-in row:
   both need phase 6. In their place, "Set my own number" lets people type
   a target. Goal type and pace can be changed here, and goal weight stays.
-- **Me (C5).** Only Goals, Nutrition and Units are shown. Household and
-  Food sources need phase 5. Export and Delete need phase 7. AI for photos
-  needs phase 8. Assistants needs phase 9. Penpot has no Nutrition row.
+- **Me (C5).** Household needs phase 5. AI for photos needs phase 8.
+  Assistants needs phase 9. Penpot has no Nutrition row.
+- **Food sources (C5).** The row names the database this server searches:
+  USDA FoodData Central when the server has a key, or the development
+  test foods outside production. It is read-only, because the server
+  owner picks the database. It opens a small screen with no Penpot board.
+  Penpot says "USDA + shared recipes". Shared recipes need phase 5.
+- **Export my data (C5).** Penpot says "CSV or JSON". The app saves one
+  JSON file on the web. The native app shows "Download it from OpenBowl
+  on the web", because it cannot save files yet. There is no import yet.
+- **Delete account (C5).** Penpot says "Everything gone within 30 days"
+  and Flow 8 shows a "Scheduled" step. The app deletes everything right
+  away, so the row says so and there is no scheduled step. The confirm
+  screen has no Penpot board. It lists what goes, says it cannot be
+  undone, offers an export, and asks for DELETE or the account's email.
 - **Sign in (C1).** No "Forgot password?", "New here? Create an account"
   or "Change server" yet. They need phase 10.
 
