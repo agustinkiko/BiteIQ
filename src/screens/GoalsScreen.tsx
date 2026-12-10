@@ -137,6 +137,18 @@ function GoalsContent({
     }
   });
 
+  const adaptiveMutation = useMutation({
+    mutationFn: async ({ enabled, owner }: { enabled: boolean; owner: SessionOwner }) => {
+      const goal = await profileRepository.setAdaptiveTarget(enabled);
+      return isSessionOwnerCurrent(owner, liveUserId) ? goal : undefined;
+    },
+    onSuccess: (goal, { owner }) => {
+      if (!goal || !isSessionOwnerCurrent(owner, liveUserId)) return;
+      queryClient.setQueryData(["goal", owner.userId], goal);
+      void queryClient.invalidateQueries({ queryKey: ["weight", owner.userId] });
+    }
+  });
+
   const saveMutation = useMutation({
     mutationFn: async ({ confirmed, owner }: { confirmed: boolean; owner: SessionOwner }) => {
       if (!isSessionOwnerCurrent(owner, liveUserId)) return undefined;
@@ -191,6 +203,11 @@ function GoalsContent({
     if (owner) calculateMutation.mutate({ owner });
   }
 
+  function setAdaptive(enabled: boolean) {
+    const owner = captureSessionOwner(userId);
+    if (owner) adaptiveMutation.mutate({ enabled, owner });
+  }
+
   function save(confirmed: boolean) {
     const owner = captureSessionOwner(userId);
     if (owner) saveMutation.mutate({ confirmed, owner });
@@ -209,6 +226,7 @@ function GoalsContent({
   }
 
   const busy = calculateMutation.isPending || saveMutation.isPending;
+  const adaptive = adaptiveMutation.isPending ? adaptiveMutation.variables.enabled : serverGoal.adaptiveTarget !== false;
   const error = calculateMutation.error ?? saveMutation.error;
   const currentWeightKg = Number(serverGoal.currentWeightKg);
   const macroRows: { key: keyof Split; label: string; grams: number; detail: string }[] = [
@@ -241,6 +259,22 @@ function GoalsContent({
         {edited && !calculation && !manualTarget ? (
           <AppText variant="small" color={colors.muted}>Your changes may move this number. Review below to see it.</AppText>
         ) : null}
+        <View style={styles.divider} />
+        <View style={styles.toggleRow}>
+          <View style={styles.flex}>
+            <AppText weight="600">Adaptive</AppText>
+            <AppText variant="small" color={colors.muted}>Adjusts weekly from your logs and weight</AppText>
+          </View>
+          <Switch
+            accessibilityLabel="Adaptive"
+            value={adaptive}
+            disabled={adaptiveMutation.isPending || goalQuery.isError}
+            onValueChange={setAdaptive}
+            trackColor={{ false: colors.track, true: colors.primary }}
+            thumbColor={colors.onPrimary}
+          />
+        </View>
+        {adaptiveMutation.isError ? <AppText variant="small" color={colors.danger}>The switch did not save. Try again.</AppText> : null}
         <View style={styles.divider} />
         <View style={styles.toggleRow}>
           <View style={styles.flex}>
@@ -338,6 +372,19 @@ function GoalsContent({
         </Card>
         {splitTotal !== 100 ? <AppText variant="small" color={colors.danger}>Adjust the percentages until they add up to 100%.</AppText> : null}
       </View>
+
+      <Pressable accessibilityRole="button" accessibilityLabel="Weekly check-in" onPress={() => navigation.navigate("CheckIn")} style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}>
+        <Card style={styles.checkInRow}>
+          <View style={styles.rowIcon}>
+            <Ionicons name="sync" size={18} color={colors.ink} />
+          </View>
+          <View style={styles.flex}>
+            <AppText weight="700">Weekly check-in</AppText>
+            <AppText variant="small" color={colors.muted}>Mondays, after your weigh-in</AppText>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
+        </Card>
+      </Pressable>
 
       {featureFlags.water.enabled ? (
         <View style={styles.section}>
@@ -536,6 +583,8 @@ const styles = StyleSheet.create({
   warningList: { gap: spacing.sm },
   targetRow: { flexDirection: "row", alignItems: "baseline", gap: spacing.sm },
   divider: { height: 1, backgroundColor: colors.border },
+  checkInRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  rowIcon: { width: 40, height: 40, borderRadius: radius.pill, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceRaised },
   toggleRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   paceRow: { flexDirection: "row", gap: spacing.sm },
   presetRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },

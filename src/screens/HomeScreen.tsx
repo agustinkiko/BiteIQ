@@ -22,11 +22,13 @@ import { useDayLog } from "@/hooks/useDayLog";
 import { useHousehold, usePots, useRefreshHousehold } from "@/hooks/useHousehold";
 import { PreviousMeal, createClientId, diaryRepository } from "@/repositories/diaryRepository";
 import { Pot, householdRepository, potKcalPer100g } from "@/repositories/householdRepository";
+import { CheckIn, weightRepository } from "@/repositories/weightRepository";
 import { mealWord } from "@/services/amounts";
 import { daysBetween, fromDateKey, todayKey } from "@/services/dates";
 import { useInviteStore } from "@/services/inviteLink";
 import { mealTypeForNow } from "@/services/meals";
 import { exerciseCalories, exerciseMinutes, ratio } from "@/services/nutritionMath";
+import { formatKcal, missingDataLines } from "@/services/weightPresentation";
 import { useAppStore } from "@/store/useAppStore";
 import { CaptureMode, Meal, MealType } from "@/types/domain";
 
@@ -120,6 +122,13 @@ export function HomeScreen({ navigation }: any) {
       }),
     [navigation, refetchPrevious, refetchPots, household]
   );
+  const checkIn = useQuery({
+    queryKey: ["weight", userId, "check-in"],
+    enabled: Boolean(userId),
+    queryFn: weightRepository.currentCheckIn
+  });
+  const refetchCheckIn = checkIn.refetch;
+  useEffect(() => navigation.addListener("focus", () => void refetchCheckIn()), [navigation, refetchCheckIn]);
 
   // A failed repeat keeps its id, so the next tap retries it and cannot add the meal twice.
   const repeatIds = useRef(new Map<MealType, string>());
@@ -208,6 +217,8 @@ export function HomeScreen({ navigation }: any) {
           <AppText variant="small" style={styles.flex}>{notice}</AppText>
         </View>
       ) : null}
+
+      {checkIn.data?.due ? <CheckInCard checkIn={checkIn.data} onPress={() => navigation.navigate("CheckIn")} /> : null}
 
       {!logged && !isLoading ? (
         <Reveal index={2}>
@@ -419,6 +430,30 @@ function PotCard({ pot, busy, onOpen, onAdd, onSkip }: { pot: Pot; busy: boolean
   );
 }
 
+/** Shown on Today while this week's check-in waits for an answer. */
+function CheckInCard({ checkIn, onPress }: { checkIn: CheckIn; onPress: () => void }) {
+  const suggested = checkIn.suggestedTargetKcal;
+  const detail = checkIn.estimate.status !== "ready"
+    ? missingDataLines(checkIn.estimate.missing)[0] ?? "Take a look at your week."
+    : suggested !== null && suggested !== checkIn.currentTargetKcal
+      ? `Suggested target: ${formatKcal(suggested)} kcal a day`
+      : "Your target fits your real burn.";
+  return (
+    <PressableScale accessibilityRole="button" accessibilityLabel={`Weekly check-in. ${detail}`} onPress={onPress} pressedScale={0.98}>
+      <Card style={styles.mealCard}>
+        <GradientFill gradient={gradients.action} style={styles.checkInIcon}>
+          <Ionicons name="sync" size={18} color={colors.onPrimary} />
+        </GradientFill>
+        <View style={styles.flex}>
+          <AppText weight="700">Weekly check-in</AppText>
+          <AppText variant="small" color={colors.muted}>{detail}</AppText>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
+      </Card>
+    </PressableScale>
+  );
+}
+
 function Notice({ icon, message }: { icon: keyof typeof Ionicons.glyphMap; message: string }) {
   return (
     <View style={styles.notice}>
@@ -489,6 +524,7 @@ const styles = StyleSheet.create({
   potAdd: { flex: 1.4, minHeight: 44, borderRadius: radius.button, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   potSkip: { flex: 1, minHeight: 44, borderRadius: radius.button, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceRaised },
   mealCard: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  checkInIcon: { width: 40, height: 40, borderRadius: 20, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md },
   previews: { gap: spacing.xs },
   quickRow: { flexDirection: "row", gap: spacing.md },

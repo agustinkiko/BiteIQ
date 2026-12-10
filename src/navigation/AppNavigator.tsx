@@ -15,6 +15,7 @@ import { useOfflineDiaryLifecycle } from "@/hooks/useServerDayLog";
 import { AddMealScreen } from "@/screens/AddMealScreen";
 import { AIReviewScreen } from "@/screens/AIReviewScreen";
 import { AssistantScreen } from "@/screens/AssistantScreen";
+import { CheckInScreen } from "@/screens/CheckInScreen";
 import { DiaryScreen } from "@/screens/DiaryScreen";
 import { ExerciseScreen } from "@/screens/ExerciseScreen";
 import { FoodDetailScreen } from "@/screens/FoodDetailScreen";
@@ -35,6 +36,7 @@ import { QuickAddScreen } from "@/screens/QuickAddScreen";
 import { RecipePortionScreen } from "@/screens/RecipePortionScreen";
 import { RecipesScreen } from "@/screens/RecipesScreen";
 import { SettingsScreen } from "@/screens/SettingsScreen";
+import { WeighInScreen } from "@/screens/WeighInScreen";
 import { todayKey } from "@/services/dates";
 import { mealTypeForNow } from "@/services/meals";
 import { useAppStore } from "@/store/useAppStore";
@@ -71,6 +73,8 @@ export function AppNavigator() {
       <Stack.Screen name="RecipePortion" component={RecipePortionScreen} />
       <Stack.Screen name="NewPot" component={NewPotScreen} />
       <Stack.Screen name="PotShare" component={PotShareScreen} />
+      <Stack.Screen name="WeighIn" component={WeighInScreen} />
+      <Stack.Screen name="CheckIn" component={CheckInScreen} />
       {featureFlags.naturalLanguageAi.enabled ? <Stack.Screen name="Assistant" component={AssistantScreen} /> : null}
       {featureFlags.aiProviderConfig.enabled ? <Stack.Screen name="Settings" component={SettingsScreen} /> : null}
     </Stack.Navigator>
@@ -111,7 +115,7 @@ function MainTabs() {
           tabBarButton: () => <CenterAddButton onPress={() => openLogging(navigation)} />
         })}
       />
-      {featureFlags.weightProgress.enabled ? <Tabs.Screen name="Progress" component={ProgressScreen} /> : null}
+      <Tabs.Screen name="Progress" component={ProgressScreen} />
       <Tabs.Screen name="More" component={MoreScreen} />
     </Tabs.Navigator>
   );

@@ -156,6 +156,8 @@ export type StoredGoal = {
   fatTargetG: string;
   targetMode: GoalTargetMode;
   isManualCalorieTarget: boolean;
+  /** On: each Monday's check-in suggests a new target. Off: the target stays as set. */
+  adaptiveTarget?: boolean;
   warnings?: GoalWarning[];
   createdAt?: string;
   updatedAt?: string;
@@ -365,13 +367,6 @@ export type DailyLog = {
   exercises: ExerciseEntry[];
   steps?: number;
   notes?: string;
-};
-
-export type WeightEntry = {
-  id: string;
-  date: string;
-  weightKg: number;
-  createdAt: string;
 };
 
 export type RecentFood = {

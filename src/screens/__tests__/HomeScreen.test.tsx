@@ -5,6 +5,7 @@ import { defaultGoal } from "@/config/defaults";
 import { useDayLog } from "@/hooks/useDayLog";
 import { diaryRepository } from "@/repositories/diaryRepository";
 import { Household, Pot, householdRepository } from "@/repositories/householdRepository";
+import { CheckIn, weightRepository } from "@/repositories/weightRepository";
 import { HomeScreen } from "@/screens/HomeScreen";
 import { shiftDateKey, todayKey } from "@/services/dates";
 import { emptyNutrition } from "@/services/nutritionMath";
@@ -14,6 +15,9 @@ import { DailyLog, Meal, MealType } from "@/types/domain";
 jest.mock("@/hooks/useDayLog", () => ({ useDayLog: jest.fn() }));
 jest.mock("@/auth/authClient", () => ({
   authClient: { useSession: () => ({ data: { user: { id: "today-test-user" } } }) }
+}));
+jest.mock("@/repositories/weightRepository", () => ({
+  weightRepository: { currentCheckIn: jest.fn() }
 }));
 jest.mock("@/repositories/householdRepository", () => ({
   ...jest.requireActual("@/repositories/householdRepository"),
@@ -90,6 +94,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   useAppStore.setState({ goal: { ...defaultGoal, calories: 2100, proteinGrams: 140, carbGrams: 210, fatGrams: 70 } });
   jest.mocked(diaryRepository.previousMeals).mockResolvedValue([]);
+  jest.mocked(weightRepository.currentCheckIn).mockResolvedValue(null);
   jest.mocked(householdRepository.get).mockResolvedValue(null);
   jest.mocked(householdRepository.pots).mockResolvedValue([]);
 });
@@ -220,6 +225,56 @@ it("asks again for the previous meals when the person comes back to Today", asyn
   expect(await screen.findByText("Repeat yesterday's")).toBeTruthy();
 });
 
+describe("weekly check-in card", () => {
+  const checkIn: CheckIn = {
+    weekStart: "2026-12-07",
+    today: "2026-12-07",
+    adaptive: true,
+    due: true,
+    answer: null,
+    currentTargetKcal: 2100,
+    goalType: "lose",
+    goalWeeklyRateKg: -0.5,
+    trend: null,
+    points: [],
+    estimate: { status: "not_enough_data", missing: [{ kind: "weigh_ins", count: 1, onOrAfter: "2026-12-14" }], averageIntakeKcal: 2000, loggedDays: 12, weighIns: 1 },
+    suggestedTargetKcal: null,
+    protein: { daysHit: 3, days: 7 }
+  };
+
+  it("shows on Monday's week while the check-in waits, and opens it", async () => {
+    jest.mocked(weightRepository.currentCheckIn).mockResolvedValue({
+      ...checkIn,
+      estimate: { status: "ready", burnKcal: 2575, measuredBurnKcal: 2600, formulaBurnKcal: 2550, averageIntakeKcal: 2050, loggedDays: 14, trendChangeKg: -0.4, weeklyRateKg: -0.2, fromDate: "2026-11-24", toDate: "2026-12-07" },
+      suggestedTargetKcal: 2025
+    });
+    setDay([]);
+    const navigation = renderHome();
+
+    fireEvent.press(await screen.findByRole("button", { name: "Weekly check-in. Suggested target: 2,025 kcal a day" }));
+
+    expect(navigation.navigate).toHaveBeenCalledWith("CheckIn");
+  });
+
+  it("says what is missing when there is not enough data yet", async () => {
+    jest.mocked(weightRepository.currentCheckIn).mockResolvedValue(checkIn);
+    setDay([]);
+    renderHome();
+
+    expect(await screen.findByText("Log your weight again on or after Mon, Dec 14.")).toBeTruthy();
+  });
+
+  it("stays hidden once the week is answered or Adaptive is off", async () => {
+    jest.mocked(weightRepository.currentCheckIn).mockResolvedValue({ ...checkIn, due: false });
+    setDay([]);
+    renderHome();
+
+    await waitFor(() => expect(weightRepository.currentCheckIn).toHaveBeenCalled());
+    await act(async () => undefined);
+    expect(screen.queryByText("Weekly check-in")).toBeNull();
+  });
+});
+
 const kitchen: Household = {
   id: "kitchen-1",
   name: "Our kitchen",
@@ -334,5 +389,29 @@ describe("shared pots on Today", () => {
     await waitFor(() => expect(householdRepository.get).toHaveBeenCalled());
     expect(screen.queryByText("Shared pots update when you reconnect.")).toBeNull();
     expect(householdRepository.pots).not.toHaveBeenCalled();
+  });
+
+  it("shows a waiting pot and a due weekly check-in together", async () => {
+    jest.mocked(householdRepository.pots).mockResolvedValue([adoboPot()]);
+    jest.mocked(weightRepository.currentCheckIn).mockResolvedValue({
+      weekStart: "2026-12-07",
+      today: "2026-12-07",
+      adaptive: true,
+      due: true,
+      answer: null,
+      currentTargetKcal: 2100,
+      goalType: "lose",
+      goalWeeklyRateKg: -0.5,
+      trend: null,
+      points: [],
+      estimate: { status: "not_enough_data", missing: [{ kind: "weigh_ins", count: 1, onOrAfter: "2026-12-14" }], averageIntakeKcal: 2000, loggedDays: 12, weighIns: 1 },
+      suggestedTargetKcal: null,
+      protein: { daysHit: 3, days: 7 }
+    });
+    setDay([]);
+    renderHome();
+
+    expect(await screen.findByText("Mia cooked Chicken adobo")).toBeTruthy();
+    expect(await screen.findByText("Weekly check-in")).toBeTruthy();
   });
 });

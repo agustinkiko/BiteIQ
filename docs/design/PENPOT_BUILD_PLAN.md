@@ -74,7 +74,7 @@ the app has a screen for this job, but in the old layout.
 | E4 | Food search is down | Built | 4 |
 | B3 | Add to meal, usual foods | Built (no Barcode chip, see below) | 4, 5 |
 | B4 | Confirm portion, cooking fat | Built | 4 |
-| B5 | Weekly check-in | Missing | 6 |
+| B5 | Weekly check-in | Built | 6 |
 | H1 | Household | Built | 5 |
 | H2 | Cook a shared pot | Built | 5 |
 | H3 | Today, your share is waiting | Built | 3, 5 |
@@ -101,12 +101,19 @@ the app has a screen for this job, but in the old layout.
   the person opened an invite link before signing in. A used or expired
   link says so and offers the other two choices. The goal is saved on
   step 4, so step 5 has no Back.
-- **Tab bar.** The app shows Today, Diary, a center **Log** button and
-  Me. Snap replaces **Log** in phase 8, when the server can read photos.
-  Progress appears in phase 6, when the server stores weigh-ins.
-- **F1.7 note.** Penpot says the app "learns your real burn each Monday".
-  That needs the weekly check-in (phase 6), so until then the note says
-  the target is a starting point.
+- **Tab bar.** The app shows Today, Diary, a center **Log** button,
+  Progress and Me. Snap replaces **Log** in phase 8, when the server can
+  read photos.
+- **Progress tab.** Penpot has no board for it. It shows the trend weight
+  with the B5 chart, **Log weight**, the real burn (or what it still
+  needs) and the last 10 weigh-ins. Tap a weigh-in to edit or delete it.
+  Penpot has no board for the weigh-in form either.
+- **Weekly check-in (B5).** It opens from Today, Progress and Goals, so it
+  has a back arrow and no tab bar. "Week of" names the Monday that starts
+  this week. Without enough data it says what is missing ("Log your
+  weight again on or after Mon, Dec 21") and offers **Log weight** and
+  **Keep**. After an answer it shows the new target and the next Monday.
+  When the suggestion equals the target, only **Keep** shows.
 - **Today (E1, B2, E3).** Today always shows today. Other days are on
   Diary. "Repeat Monday's" shows on an empty meal when an earlier day has
   that meal. It names yesterday, a weekday in the last week, or a date.
@@ -117,6 +124,9 @@ the app has a screen for this job, but in the old layout.
   you reconnect" but not "so Mia may not see your 300 g yet": a pot share
   is never saved on the phone, because the pot could run out meanwhile.
   Offline, "Add my 300 g" says the share needs a connection.
+- **Today check-in card.** Penpot has no board for it. A small card under
+  the shared pot cards shows while this week's check-in waits for an
+  answer and Adaptive is on.
 - **Add to meal (B3).** The **Quick add** and **Recipes** chips show.
   **Barcode** needs phase 8. The search field has no microphone. A food
   is "usual" for a meal after you log it in that meal on 2 days. Recipes
@@ -148,9 +158,11 @@ the app has a screen for this job, but in the old layout.
 - **Nutrition (C3).** A nutrient no food reported shows "Not reported" and
   no total. The 7-day chart from the old screen stays below the board's
   content.
-- **Goals (C4).** There is no "Adaptive" switch or weekly check-in row:
-  both need phase 6. In their place, "Set my own number" lets people type
-  a target. Goal type and pace can be changed here, and goal weight stays.
+- **Goals (C4).** The "Adaptive" switch saves at once. "Set my own
+  number" sits under it and lets people type a target. An accepted
+  check-in saves its target as their own number, so that switch shows on
+  after one. Goal type and pace can be changed here, and goal weight stays.
+  The Weekly check-in row sits under the macros.
 - **Me (C5).** Household, Goals, Nutrition, Food sources and Units are
   shown. Food sources reads "USDA + shared recipes" in a kitchen and
   "USDA + your recipes" outside one, and does not open. Export and Delete
