@@ -17,3 +17,12 @@ export function currentApprovalRequestId(): string | null {
   if (Platform.OS !== "web" || typeof window === "undefined") return null;
   return approvalRequestId(window.location);
 }
+
+/**
+ * The approve page to come back to after signing in somewhere else (an
+ * emailed link, a password reset, Google), or null when there is none.
+ */
+export function approvalReturnPath(): string | null {
+  const id = currentApprovalRequestId();
+  return id ? `${APPROVE_PATH}?request=${id}` : null;
+}

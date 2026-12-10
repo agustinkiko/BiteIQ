@@ -1,3 +1,4 @@
+import { approvalReturnPath } from "@/auth/approvalLink";
 import { authClient } from "@/auth/authClient";
 import { RESET_LANDING_QUERY } from "@/auth/authLanding";
 import { serverOrigin } from "@/config/serverAddress";
@@ -38,13 +39,26 @@ export async function createAccount(input: SignUpInput): Promise<SignUpOutcome> 
 }
 
 /**
- * Where the emailed link lands after it confirms the address. A pending
- * invite rides along in the address, because the link may open in another
- * browser that never saw the invite.
+ * Where the emailed link lands after it confirms the address: an
+ * assistant's approve page, or a pending invite. Both ride along in the
+ * address, because the link may open in a browser that never saw them.
  */
 function afterVerifyUrl(): string {
   const invite = useInviteStore.getState().token;
-  return invite ? `${serverOrigin()}/join/${invite}` : `${serverOrigin()}/`;
+  const path = approvalReturnPath() ?? (invite ? `/join/${invite}` : "/");
+  return `${serverOrigin()}${path}`;
+}
+
+/**
+ * The reset step opens on the approve page when there is one. A pending
+ * invite stays out: the invite address is swapped for "/" before the reset
+ * step reads its token, and the browser keeps the invite anyway.
+ */
+function resetLandingUrl(): string {
+  const approval = approvalReturnPath();
+  return approval
+    ? `${serverOrigin()}${approval}&${RESET_LANDING_QUERY}`
+    : `${serverOrigin()}/?${RESET_LANDING_QUERY}`;
 }
 
 function signUpError(error: NonNullable<AuthError>): string {
@@ -88,7 +102,7 @@ export async function requestPasswordReset(email: string): Promise<SendOutcome> 
   try {
     const result: AuthResult<unknown> = await authClient.$fetch("/request-password-reset", {
       method: "POST",
-      body: { email, redirectTo: `${serverOrigin()}/?${RESET_LANDING_QUERY}` }
+      body: { email, redirectTo: resetLandingUrl() }
     });
     if (!result.error) return { ok: true };
     return { ok: false, message: result.error.status === 429 ? TOO_MANY_TRIES : CONNECTION_ERROR };
