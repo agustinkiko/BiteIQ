@@ -1,19 +1,10 @@
 import { createHash } from "node:crypto";
 
 import { Decimal } from "decimal.js";
-import {
-  and,
-  asc,
-  eq,
-  isNull,
-  sql,
-  type ExtractTablesWithRelations,
-} from "drizzle-orm";
-import type { NodePgTransaction } from "drizzle-orm/node-postgres";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import type { BiteIqDatabase } from "../../db/client.js";
-import * as schema from "../../db/schema/index.js";
+import type { BiteIqDatabase, BiteIqTransaction } from "../../db/client.js";
 import {
   dailyNutritionSummaries,
   diaryDays,
@@ -28,10 +19,18 @@ import {
 } from "../../db/schema/index.js";
 import type { NutrientValues } from "../foods/contracts.js";
 import { calculateServingNutrition } from "../foods/nutrition.js";
+import {
+  findVisiblePot,
+  findVisibleRecipe,
+  potTakenGrams,
+  scaleNutrients,
+} from "../recipes/access.js";
 import type {
   CopyDiaryInput,
   CreateDiaryEntryInput,
+  CreatePotShareInput,
   CreateQuickAddInput,
+  CreateRecipePortionInput,
   DiaryDayDto,
   DiaryEntryDto,
   DiaryGoalSnapshot,
@@ -40,23 +39,23 @@ import type {
   MealType,
   PreviousMealDto,
   UpdateDiaryEntryInput,
+  UpdatePortionInput,
   UpdateQuickAddInput,
 } from "./contracts.js";
 import { localDateSchema, normalizeQuantity } from "./contracts.js";
 
 const authenticatedUserIdSchema = z.string().uuid();
 
-type DiaryTransaction = NodePgTransaction<
-  typeof schema,
-  ExtractTablesWithRelations<typeof schema>
->;
+type DiaryTransaction = BiteIqTransaction;
 type StoredEntry = typeof foodEntries.$inferSelect;
 
-/** The columns that say what was eaten. The two entry kinds fill them differently. */
+/** The columns that say what was eaten. Each entry kind fills them differently. */
 type EntryValues = Pick<
   typeof foodEntries.$inferInsert,
   | "entryKind"
   | "foodId"
+  | "recipeId"
+  | "potId"
   | "foodNameSnapshot"
   | "brandSnapshot"
   | "sourceSnapshot"
@@ -67,7 +66,11 @@ type EntryValues = Pick<
   | "calorieSnapshot"
   | "nutrientSnapshot"
 >;
-type BuildEntryValues = (transaction: DiaryTransaction) => Promise<EntryValues>;
+/** `existing` is the stored entry when an update builds the new values. */
+type BuildEntryValues = (
+  transaction: DiaryTransaction,
+  existing?: StoredEntry,
+) => Promise<EntryValues>;
 type EntryPlacement = { mealType: MealType; consumedAt: string };
 
 const QUICK_ADD_NAME = "Quick add";
@@ -90,7 +93,11 @@ export class DiaryRepositoryError extends Error {
       | "SERVING_NOT_FOUND"
       | "INVALID_QUANTITY"
       | "INVALID_NUTRITION"
-      | "INVALID_COPY",
+      | "INVALID_COPY"
+      | "RECIPE_NOT_FOUND"
+      | "POT_NOT_FOUND"
+      | "POT_TOO_SMALL"
+      | "NOT_A_PORTION",
     message: string,
   ) {
     super(message);
@@ -124,6 +131,74 @@ export function createDiaryRepository(db: BiteIqDatabase) {
       input: CreateQuickAddInput,
     ): Promise<DiaryDayDto> {
       return insertEntry(db, userId, input, async () => quickAddValues(input));
+    },
+
+    /** A portion of a recipe the person can see, priced from the recipe's total weight. */
+    async createRecipePortion(
+      userId: string,
+      input: CreateRecipePortionInput,
+    ): Promise<DiaryDayDto> {
+      return insertEntry(db, userId, input, async (transaction) => {
+        const recipe = await findVisibleRecipe(transaction, userId, input.recipeId);
+        if (!recipe) {
+          throw new DiaryRepositoryError("RECIPE_NOT_FOUND", "That recipe is not in your kitchen.");
+        }
+        return portionValues("recipe", recipe.name, input.grams, {
+          calories: recipe.calorie_total,
+          nutrients: recipe.nutrient_totals,
+          grams: recipe.total_grams,
+        }, { recipeId: recipe.id, potId: null });
+      });
+    },
+
+    /**
+     * A share of a pot. The pot row is locked, so two people cannot take
+     * the same last grams. The entry is the share: grams taken from a pot are
+     * the sum over its entries, so editing or deleting the entry updates the pot.
+     */
+    async createPotShare(userId: string, input: CreatePotShareInput): Promise<DiaryDayDto> {
+      return insertEntry(db, userId, input, async (transaction) => {
+        const pot = await lockPotWithRoom(transaction, userId, input.potId, input.grams);
+        return portionValues("pot", pot.name_snapshot, input.grams, {
+          calories: pot.calorie_total,
+          nutrients: pot.nutrient_totals,
+          grams: pot.cooked_grams,
+        }, { recipeId: pot.recipe_id, potId: pot.id });
+      });
+    },
+
+    /** Changes the grams or meal of a recipe portion or a pot share. Nutrients scale with the grams. */
+    async updatePortion(
+      userId: string,
+      entryId: string,
+      input: UpdatePortionInput,
+    ): Promise<DiaryDayDto | null> {
+      return replaceEntry(db, userId, entryId, input, async (transaction, existing) => {
+        if (
+          !existing ||
+          (existing.entryKind !== "recipe" && existing.entryKind !== "pot") ||
+          !existing.consumedGrams
+        ) {
+          throw new DiaryRepositoryError(
+            "NOT_A_PORTION",
+            "Only a recipe portion or a pot share can be changed this way.",
+          );
+        }
+        if (existing.potId) {
+          await lockPotWithRoom(transaction, userId, existing.potId, input.grams, existing.id);
+        }
+        return portionValues(
+          existing.entryKind,
+          existing.foodNameSnapshot,
+          input.grams,
+          {
+            calories: existing.calorieSnapshot,
+            nutrients: existing.nutrientSnapshot as NutrientValues,
+            grams: existing.consumedGrams,
+          },
+          { recipeId: existing.recipeId, potId: existing.potId },
+        );
+      });
     },
 
     async updateEntry(
@@ -216,6 +291,9 @@ export function createDiaryRepository(db: BiteIqDatabase) {
                 mealType: entry.mealType,
                 entryKind: entry.entryKind,
                 foodId: entry.foodId,
+                recipeId: entry.recipeId,
+                // A copied pot share keeps its numbers but is not taken from the pot again.
+                potId: null,
                 foodNameSnapshot: entry.foodNameSnapshot,
                 brandSnapshot: entry.brandSnapshot,
                 sourceSnapshot: entry.sourceSnapshot,
@@ -401,7 +479,7 @@ async function replaceEntry(
       nextLocalDate === existing.localDate
         ? sourceDay
         : await ensureDiaryDay(transaction, ownerId, nextLocalDate);
-    const values = await buildValues(transaction);
+    const values = await buildValues(transaction, existing.entry);
     await transaction
       .update(foodEntries)
       .set({
@@ -440,8 +518,10 @@ async function foodEntryValues(
   return {
     entryKind: "food",
     foodId,
+    recipeId: null,
+    potId: null,
     quantity,
-    ...(await buildSnapshot(transaction, foodId, servingId, quantity)),
+    ...(await buildFoodSnapshot(transaction, foodId, servingId, quantity)),
   };
 }
 
@@ -463,6 +543,8 @@ function quickAddValues(
   return {
     entryKind: "quick_add",
     foodId: null,
+    recipeId: null,
+    potId: null,
     foodNameSnapshot: input.name ?? QUICK_ADD_NAME,
     brandSnapshot: null,
     sourceSnapshot: NO_SOURCE,
@@ -608,7 +690,8 @@ async function findOwnedEntry(
   return entry ?? null;
 }
 
-async function buildSnapshot(
+/** A food's nutrients for an amount, plus its name and source, as stored on an entry or ingredient. */
+export async function buildFoodSnapshot(
   transaction: DiaryTransaction,
   foodId: string,
   servingId: string,
@@ -843,7 +926,20 @@ function entryDto(entry: StoredEntry): DiaryEntryDto {
     createdAt: entry.createdAt.toISOString(),
     updatedAt: entry.updatedAt.toISOString(),
   };
-  // The table's shape check allows these two kinds only.
+  // The table's shape check allows these four kinds only.
+  if (entry.entryKind === "recipe" || entry.entryKind === "pot") {
+    const portion = {
+      ...common,
+      foodId: null,
+      recipeId: entry.recipeId,
+      servingSnapshot: null,
+      consumedGrams: entry.consumedGrams ?? "0",
+      consumedMilliliters: null,
+    };
+    return entry.entryKind === "pot"
+      ? { ...portion, kind: "pot", potId: entry.potId }
+      : { ...portion, kind: "recipe" };
+  }
   if (entry.entryKind === "quick_add") {
     return {
       ...common,
@@ -875,4 +971,57 @@ function normalizeInputQuantity(value: string): string {
       "Quantity must be a positive decimal number within the supported range.",
     );
   }
+}
+
+/** What `grams` of a recipe or pot comes to, from a basis amount and its numbers. */
+function portionValues(
+  kind: "recipe" | "pot",
+  name: string,
+  grams: number,
+  basis: { calories: string; nutrients: NutrientValues; grams: string },
+  links: { recipeId: string | null; potId: string | null },
+): EntryValues {
+  const consumed = new Decimal(grams).toDecimalPlaces(4, Decimal.ROUND_HALF_UP);
+  const factor = consumed.div(basis.grams);
+  return {
+    entryKind: kind,
+    foodId: null,
+    recipeId: links.recipeId,
+    potId: kind === "pot" ? links.potId : null,
+    foodNameSnapshot: name,
+    brandSnapshot: null,
+    sourceSnapshot: NO_SOURCE,
+    servingSnapshot: null,
+    quantity: consumed.toFixed(4),
+    consumedGrams: consumed.toFixed(4),
+    consumedMilliliters: null,
+    calorieSnapshot: new Decimal(basis.calories).times(factor).toFixed(6),
+    nutrientSnapshot: scaleNutrients(basis.nutrients, factor),
+  };
+}
+
+/** Locks a pot the person can see and checks it has `grams` left, not counting `exceptEntryId`. */
+async function lockPotWithRoom(
+  transaction: DiaryTransaction,
+  userId: string,
+  potId: string,
+  grams: number,
+  exceptEntryId?: string,
+) {
+  const pot = await findVisiblePot(transaction, userId, potId, true);
+  if (!pot) {
+    throw new DiaryRepositoryError("POT_NOT_FOUND", "That pot is not in your kitchen.");
+  }
+  const left = new Decimal(pot.cooked_grams).minus(
+    await potTakenGrams(transaction, potId, exceptEntryId),
+  );
+  if (new Decimal(grams).gt(left)) {
+    throw new DiaryRepositoryError(
+      "POT_TOO_SMALL",
+      left.lte(0)
+        ? "The pot is empty."
+        : `Only ${left.toDecimalPlaces(0, Decimal.ROUND_DOWN).toNumber().toLocaleString("en-US")} g is left in the pot.`,
+    );
+  }
+  return pot;
 }
