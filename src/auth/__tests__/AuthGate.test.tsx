@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReactElement } from "react";
 import { Text } from "react-native";
 
-import { AuthGate, AuthGateSessionState } from "@/auth/AuthGate";
+import { AuthGate, AuthGateSessionState, toGateState } from "@/auth/AuthGate";
 import { authClient } from "@/auth/authClient";
 import { clearSignedOutSessionData, clearUserSessionData } from "@/auth/sessionCleanup";
 import { LoginScreen } from "@/screens/LoginScreen";
@@ -335,5 +335,16 @@ describe("authClient", () => {
     expect(String(fetchMock.mock.calls[0][0])).toBe(
       "https://biteiq.test/api/auth/sign-in/email"
     );
+  });
+});
+
+describe("session state for the gate", () => {
+  it("waits only for the first answer, not for a later check while signed out", () => {
+    expect(toGateState({ data: null, isPending: true, isRefetching: false }).isPending).toBe(true);
+    expect(toGateState({ data: null, isPending: true, isRefetching: true }).isPending).toBe(false);
+    expect(toGateState({ data: { user: { id: "user-a" } }, isPending: false, isRefetching: true })).toEqual({
+      data: { user: { id: "user-a" } },
+      isPending: false
+    });
   });
 });
