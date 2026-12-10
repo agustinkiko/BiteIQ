@@ -33,6 +33,8 @@ grep -rnoE "app\.(get|post|put|patch|delete|all)\(\s*\"[^\"]+" src --include=*.t
 | Quick add | `POST /api/diary/:date/quick-add`, `PATCH /api/diary/quick-add/:id` |
 | Copy | `POST /api/diary/:date/copy`, `GET /api/diary/:date/previous-meals` |
 | Foods | `GET /api/foods/search`, `GET /api/foods/:id`, `GET /api/foods/usual`, `GET /api/foods/cooking-fats` |
+| Weigh-ins | `GET /api/weigh-ins?from=&to=`, `POST /api/weigh-ins`, `PATCH /api/weigh-ins/:id`, `DELETE /api/weigh-ins/:id`, `GET /api/weight/trend?from=&to=` |
+| Weekly check-in | `GET /api/check-ins/current`, `POST /api/check-ins/current`, `PUT /api/goals/adaptive` |
 
 The live web build hides every unfinished feature. `deploy/web.Dockerfile`
 sets `EXPO_PUBLIC_ENABLE_PREVIEWS=false`, so no live button calls a
@@ -52,7 +54,7 @@ route that does not exist.
 | Activity, workouts choice, **Calculate my target** | F1.6 | `POST /api/goals/calculate` | Live |
 | Steep pace check, **Use 0.75 kg a week**, **Keep 1 kg a week** | F1.6b | `LOW_CALORIE_TARGET` warning (target under 1,200 kcal), confirmed on `PUT /api/goals` | Live |
 | **Save my target** | F1.7 | `PUT /api/goals` | Live |
-| "This gets smarter" note | F1.7 | No weigh-ins or burn estimate | Phase 6 |
+| "This gets smarter" note | F1.7 | `GET /api/check-ins/current` | Live |
 | **Join kitchen & start** | F1.8 | No households | Phase 5 |
 
 ## Flow 2: Sign in and recovery
@@ -106,10 +108,33 @@ No recipe screen is designed yet. Every step needs phase 5.
 
 | Step or button | Board | Server | Status |
 |---|---|---|---|
-| Trend weight, burn estimate | B5 | No weigh-ins | Phase 6 |
-| **Accept**, **Keep 2,100** | B5 | No check-in | Phase 6 |
-| "Adaptive" switch, Weekly check-in row | C4 | No check-in | Phase 6 |
-| Progress tab | Tab bar | No weigh-ins | Phase 6 |
+| Weigh-in, **Log weight** | Progress | `POST /api/weigh-ins` with `clientId`. A second weight for a day replaces it. | Live |
+| Edit, delete a weigh-in | Not designed | `PATCH /api/weigh-ins/:id`, `DELETE /api/weigh-ins/:id` | Live |
+| Progress tab: chart, recent weigh-ins | Tab bar | `GET /api/weight/trend`, `GET /api/weigh-ins` | Live |
+| Trend weight, burn estimate | B5 | `GET /api/check-ins/current` | Live |
+| Not enough data | B5 | `estimate.missing` on `GET /api/check-ins/current` | Live |
+| **Accept**, **Keep 2,100** | B5 | `POST /api/check-ins/current`. Accept saves the target in the same step. | Live |
+| "Adaptive" switch | C4 | `PUT /api/goals/adaptive` | Live |
+| Weekly check-in row | C4 | Opens B5 | Live |
+| Check-in card on Today | Not designed | `due` on `GET /api/check-ins/current` | Live |
+
+How the numbers are made:
+
+- **Trend weight** moves 10% of the way to each day's scale weight. Days
+  without a weigh-in use a straight line between the weigh-ins around them.
+- **Burn estimate** = average daily intake − trend change × 7,700 kcal per
+  kg ÷ days. It reads the last 28 days and needs 10 days with food logged
+  and 2 weigh-ins at least 10 days apart. The measured burn is held within
+  30% of the formula burn (and 1,200 to 5,000 kcal), then averaged half and
+  half with the formula burn.
+- **Suggested target** = burn + the goal's pace × 7,700 ÷ 7. It moves at
+  most 150 kcal a week, never goes under 1,200 kcal and is rounded to 5.
+- **Due** means Adaptive is on and this week, which starts Monday in the
+  profile's timezone, has no answer yet.
+- **First weigh-in.** Saving a goal logs its current weight for today when
+  it differs from the latest weigh-in, so onboarding gives the first one.
+  Migration 0005 gives each existing goal one, dated the day it was made.
+  Weigh-ins keep the goal's current weight equal to the latest one.
 
 ## Flow 7: Diary and edits
 
@@ -171,13 +196,12 @@ Anthropic, OpenAI, or an OpenAI-compatible server such as Ollama.
 Penpot has 42 phone screens. To count them, run
 `ls docs/design/penpot | grep -vcE "^(Flow|Tokens)"`.
 
-- **8 screens need only live routes:** B4, C3, E1, E4, F1.4, F1.5, F1.6
-  and F1.6b.
-- **11 screens work in part:** B1, B2, B3, C1, C2, C4, C5, E2, E3, F1.1
-  and F1.7. The tables above name the part that waits.
-- **23 screens wait for phases 5 to 10:** B5, F1.2, F1.3, F1.8, H1 to H4,
-  M1 to M5 and P1 to P10.
+- **11 screens need only live routes:** B4, B5, C3, C4, E1, E4, F1.4,
+  F1.5, F1.6, F1.6b and F1.7.
+- **9 screens work in part:** B1, B2, B3, C1, C2, C5, E2, E3 and F1.1.
+  The tables above name the part that waits.
+- **22 screens wait for phases 5 and 7 to 10:** F1.2, F1.3, F1.8, H1 to
+  H4, M1 to M5 and P1 to P10.
 
-The tab bar on B2, C2, C5, E1 and E3 shows **Snap** (phase 8) and
-**Progress** (phase 6). The app shows **Log** in place of **Snap** and
-hides **Progress** until those phases ship.
+The tab bar on B2, C2, C5, E1 and E3 shows **Snap** (phase 8). The app
+shows **Log** in its place until phase 8 ships. **Progress** is live.

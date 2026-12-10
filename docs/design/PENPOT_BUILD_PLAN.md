@@ -74,7 +74,7 @@ the app has a screen for this job, but in the old layout.
 | E4 | Food search is down | Built | 4 |
 | B3 | Add to meal, usual foods | Built (Quick add chip only, see below) | 4 |
 | B4 | Confirm portion, cooking fat | Built | 4 |
-| B5 | Weekly check-in | Missing | 6 |
+| B5 | Weekly check-in | Built | 6 |
 | H1 | Household | Missing | 5 |
 | H2 | Cook a shared pot | Missing | 5 |
 | H3 | Today, your share is waiting | Missing | 5 |
@@ -99,12 +99,22 @@ the app has a screen for this job, but in the old layout.
 
 - **Onboarding has 4 steps, not 5.** Step 5 is Household (F1.8), which
   needs the household server work in phase 5.
-- **Tab bar.** The app shows Today, Diary, a center **Log** button and
-  Me. Snap replaces **Log** in phase 8, when the server can read photos.
-  Progress appears in phase 6, when the server stores weigh-ins.
-- **F1.7 note.** Penpot says the app "learns your real burn each Monday".
-  That needs the weekly check-in (phase 6), so until then the note says
-  the target is a starting point.
+- **Tab bar.** The app shows Today, Diary, a center **Log** button,
+  Progress and Me. Snap replaces **Log** in phase 8, when the server can
+  read photos.
+- **Progress tab.** Penpot has no board for it. It shows the trend weight
+  with the B5 chart, **Log weight**, the real burn (or what it still
+  needs) and the last 10 weigh-ins. Tap a weigh-in to edit or delete it.
+  Penpot has no board for the weigh-in form either.
+- **Weekly check-in (B5).** It opens from Today, Progress and Goals, so it
+  has a back arrow and no tab bar. "Week of" names the Monday that starts
+  this week. Without enough data it says what is missing ("Log your
+  weight again on or after Mon, Dec 21") and offers **Log weight** and
+  **Keep**. After an answer it shows the new target and the next Monday.
+  When the suggestion equals the target, only **Keep** shows.
+- **Today check-in card.** Penpot has no board for it. A small card under
+  the "Left for today" card shows while this week's check-in waits for an
+  answer and Adaptive is on.
 - **Today (E1, B2, E3).** The shared pot card on H3 and the people in
   the top-right corner wait for phase 5. Today always shows today. Other
   days are on Diary. "Repeat Monday's" shows on an empty meal when an
@@ -129,9 +139,11 @@ the app has a screen for this job, but in the old layout.
 - **Nutrition (C3).** A nutrient no food reported shows "Not reported" and
   no total. The 7-day chart from the old screen stays below the board's
   content.
-- **Goals (C4).** There is no "Adaptive" switch or weekly check-in row:
-  both need phase 6. In their place, "Set my own number" lets people type
-  a target. Goal type and pace can be changed here, and goal weight stays.
+- **Goals (C4).** The "Adaptive" switch saves at once. "Set my own
+  number" sits under it and lets people type a target. An accepted
+  check-in saves its target as their own number, so that switch shows on
+  after one. Goal type and pace can be changed here, and goal weight stays.
+  The Weekly check-in row sits under the macros.
 - **Me (C5).** Only Goals, Nutrition and Units are shown. Household and
   Food sources need phase 5. Export and Delete need phase 7. AI for photos
   needs phase 8. Assistants needs phase 9. Penpot has no Nutrition row.
