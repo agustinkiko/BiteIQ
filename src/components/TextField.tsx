@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { ReactNode, useState } from "react";
 import { Platform, StyleProp, StyleSheet, TextInput, TextInputProps, TextStyle, View, ViewStyle } from "react-native";
 
 import { AppText } from "@/components/AppText";
@@ -13,9 +13,11 @@ type Props = TextInputProps & {
   containerStyle?: StyleProp<ViewStyle>;
   /** A unit shown inside the field's right edge, e.g. "kg". */
   suffix?: string;
+  /** A control inside the field's right edge, e.g. a show-password button. */
+  accessory?: ReactNode;
 };
 
-export function TextField({ label, error, style, containerStyle, suffix, onFocus, onBlur, ...rest }: Props) {
+export function TextField({ label, error, style, containerStyle, suffix, accessory, onFocus, onBlur, ...rest }: Props) {
   const [focused, setFocused] = useState(false);
 
   return (
@@ -27,7 +29,7 @@ export function TextField({ label, error, style, containerStyle, suffix, onFocus
         <TextInput
           accessibilityLabel={label}
           placeholderTextColor={colors.subtle}
-          style={[styles.input, noBrowserOutline, suffix ? styles.withSuffix : null, focused ? styles.focused : null, error ? styles.invalid : null, style]}
+          style={[styles.input, noBrowserOutline, suffix || accessory ? styles.withSuffix : null, focused ? styles.focused : null, error ? styles.invalid : null, style]}
           selectionColor={colors.primary}
           onFocus={(event) => {
             setFocused(true);
@@ -44,6 +46,7 @@ export function TextField({ label, error, style, containerStyle, suffix, onFocus
             <AppText color={colors.muted}>{suffix}</AppText>
           </View>
         ) : null}
+        {accessory ? <View style={styles.accessory}>{accessory}</View> : null}
       </View>
       {error ? (
         <AppText variant="tiny" color={colors.danger}>
@@ -84,6 +87,13 @@ const styles = StyleSheet.create({
   suffix: {
     position: "absolute",
     right: spacing.lg + 2,
+    top: 0,
+    bottom: 0,
+    justifyContent: "center"
+  },
+  accessory: {
+    position: "absolute",
+    right: spacing.sm,
     top: 0,
     bottom: 0,
     justifyContent: "center"

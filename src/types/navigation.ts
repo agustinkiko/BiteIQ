@@ -55,6 +55,17 @@ export type RootStackParamList = {
   Settings: undefined;
 };
 
+/** Screens for someone who is signed out (Flow 1 start and Flow 2). */
+export type SignedOutStackParamList = {
+  Welcome: undefined;
+  SignIn: { message?: string } | undefined;
+  CreateAccount: { email?: string } | undefined;
+  CheckEmail: { email: string; resent?: boolean };
+  ForgotPassword: { message?: string } | undefined;
+  ResetPassword: { token: string };
+  ChooseServer: undefined;
+};
+
 export type MainTabParamList = {
   Home: undefined;
   Diary: undefined;

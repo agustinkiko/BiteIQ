@@ -5,7 +5,7 @@ import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { authClient } from "@/auth/authClient";
 import { clearSignedOutSessionData, clearUserSessionData } from "@/auth/sessionCleanup";
 import { colors } from "@/config/theme";
-import { LoginScreen } from "@/screens/LoginScreen";
+import { SignedOutNavigator } from "@/navigation/SignedOutNavigator";
 import { OnboardingScreen } from "@/screens/OnboardingScreen";
 import { useAppStore } from "@/store/useAppStore";
 
@@ -35,7 +35,7 @@ export function AuthGate({
   useSession = useLiveSession,
   hasProfile,
   loadingFallback = <LoadingSession />,
-  signedOutFallback = <LoginScreen />,
+  signedOutFallback = <SignedOutNavigator />,
   profileSetupFallback = <OnboardingScreen />
 }: Props) {
   const session = useSession();
