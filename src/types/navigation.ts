@@ -51,6 +51,9 @@ export type RootStackParamList = {
     date: string;
   };
   Goals: undefined;
+  /** Log a weight. With a logged weigh-in's values it edits that one. */
+  WeighIn: { id: string; localDate: string; weightKg: number } | undefined;
+  CheckIn: undefined;
   Assistant: undefined;
   Settings: undefined;
 };

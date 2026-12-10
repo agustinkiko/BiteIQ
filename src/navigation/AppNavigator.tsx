@@ -15,6 +15,7 @@ import { useOfflineDiaryLifecycle } from "@/hooks/useServerDayLog";
 import { AddMealScreen } from "@/screens/AddMealScreen";
 import { AIReviewScreen } from "@/screens/AIReviewScreen";
 import { AssistantScreen } from "@/screens/AssistantScreen";
+import { CheckInScreen } from "@/screens/CheckInScreen";
 import { DiaryScreen } from "@/screens/DiaryScreen";
 import { ExerciseScreen } from "@/screens/ExerciseScreen";
 import { FoodDetailScreen } from "@/screens/FoodDetailScreen";
@@ -28,6 +29,7 @@ import { OnboardingScreen } from "@/screens/OnboardingScreen";
 import { ProgressScreen } from "@/screens/ProgressScreen";
 import { QuickAddScreen } from "@/screens/QuickAddScreen";
 import { SettingsScreen } from "@/screens/SettingsScreen";
+import { WeighInScreen } from "@/screens/WeighInScreen";
 import { todayKey } from "@/services/dates";
 import { useAppStore } from "@/store/useAppStore";
 import { MealType } from "@/types/domain";
@@ -57,6 +59,8 @@ export function AppNavigator() {
       <Stack.Screen name="Nutrition" component={NutritionScreen} />
       {featureFlags.exercise.enabled ? <Stack.Screen name="Exercise" component={ExerciseScreen} /> : null}
       <Stack.Screen name="Goals" component={GoalsScreen} />
+      <Stack.Screen name="WeighIn" component={WeighInScreen} />
+      <Stack.Screen name="CheckIn" component={CheckInScreen} />
       {featureFlags.naturalLanguageAi.enabled ? <Stack.Screen name="Assistant" component={AssistantScreen} /> : null}
       {featureFlags.aiProviderConfig.enabled ? <Stack.Screen name="Settings" component={SettingsScreen} /> : null}
     </Stack.Navigator>
@@ -97,7 +101,7 @@ function MainTabs() {
           tabBarButton: () => <CenterAddButton onPress={() => openLogging(navigation)} />
         })}
       />
-      {featureFlags.weightProgress.enabled ? <Tabs.Screen name="Progress" component={ProgressScreen} /> : null}
+      <Tabs.Screen name="Progress" component={ProgressScreen} />
       <Tabs.Screen name="More" component={MoreScreen} />
     </Tabs.Navigator>
   );
