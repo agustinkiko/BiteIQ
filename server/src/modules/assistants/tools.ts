@@ -521,7 +521,7 @@ export async function callTool(
     });
     return {
       ok: false,
-      message: `The person has not given this assistant access to ${SCOPE_LABELS[definition.scope]}. They can allow it in OpenBowl: Me, Assistants, See what assistants did.`,
+      message: `This assistant has no access to ${SCOPE_LABELS[definition.scope]}. You can allow it in OpenBowl: Me, Assistants, See what assistants did.`,
     };
   }
 
