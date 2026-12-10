@@ -4,7 +4,7 @@ This page lists every step and button in the Penpot flows. For each one
 it names the server route that supports it, or the build phase that adds
 the route. The flow maps in Penpot show the same status on each step.
 
-Checked on 2026-12-03 against `server/src/app.ts` and
+Checked on 2026-12-10 against `server/src/app.ts` and
 `server/src/modules/*/routes.ts`.
 
 To list the routes again, run this command in `server/`:
@@ -33,6 +33,10 @@ grep -rnoE "app\.(get|post|put|patch|delete|all)\(\s*\"[^\"]+" src --include=*.t
 | Quick add | `POST /api/diary/:date/quick-add`, `PATCH /api/diary/quick-add/:id` |
 | Copy | `POST /api/diary/:date/copy`, `GET /api/diary/:date/previous-meals` |
 | Foods | `GET /api/foods/search`, `GET /api/foods/:id`, `GET /api/foods/usual`, `GET /api/foods/cooking-fats` |
+| Household | `GET /api/household`, `POST /api/household`, `POST /api/household/invites`, `POST /api/household/invites/preview`, `POST /api/household/join`, `POST /api/household/leave`, `DELETE /api/household/members/:userId` |
+| Recipes | `GET /api/recipes`, `POST /api/recipes`, `GET /api/recipes/:id`, `DELETE /api/recipes/:id` |
+| Pots | `GET /api/pots`, `POST /api/pots`, `GET /api/pots/:id`, `POST /api/pots/:id/dismiss` |
+| Recipe and pot entries | `POST /api/diary/:date/recipe-portions`, `POST /api/diary/:date/pot-shares`, `PATCH /api/diary/portions/:id` |
 | Weigh-ins | `GET /api/weigh-ins?from=&to=`, `POST /api/weigh-ins`, `PATCH /api/weigh-ins/:id`, `DELETE /api/weigh-ins/:id`, `GET /api/weight/trend?from=&to=` |
 | Weekly check-in | `GET /api/check-ins/current`, `POST /api/check-ins/current`, `PUT /api/goals/adaptive` |
 
@@ -55,7 +59,8 @@ route that does not exist.
 | Steep pace check, **Use 0.75 kg a week**, **Keep 1 kg a week** | F1.6b | `LOW_CALORIE_TARGET` warning (target under 1,200 kcal), confirmed on `PUT /api/goals` | Live |
 | **Save my target** | F1.7 | `PUT /api/goals` | Live |
 | "This gets smarter" note | F1.7 | `GET /api/check-ins/current` | Live |
-| **Join kitchen & start** | F1.8 | No households | Phase 5 |
+| **Join kitchen & start** | F1.8 | `POST /api/household/invites/preview`, then `POST /api/household/join` | Live |
+| **Start a new kitchen** | F1.8 | `POST /api/household` | Live |
 
 ## Flow 2: Sign in and recovery
 
@@ -80,10 +85,10 @@ route that does not exist.
 | "Cooked with?" chips | B4 | `GET /api/foods/cooking-fats`. The fat is a second diary entry. | Live |
 | **Quick add** | B3, E1, E2 | `POST /api/diary/:date/quick-add`. The entry has `kind: "quick_add"`. | Live |
 | **Quick add** from a photo | P7, P9 | Same route. The screens wait for photo logging. | Phase 8 |
-| **Create it as a recipe**, **Recipes** | E2, B3 | No recipes | Phase 5 |
+| **Create it as a recipe**, **Recipes** | E2, B3 | `GET /api/recipes`, `POST /api/recipes`, then `POST /api/diary/:date/recipe-portions` | Live |
 | Search is down, **Try search again** | E4 | `GET /api/foods/usual` still answers | Live |
 | Offline queue, "Not synced" | E3 | `clientId` on create makes a retry safe, for a food and for a quick add | Live |
-| "Shared pots update when you reconnect" note | E3 | No pots | Phase 5 |
+| "Shared pots update when you reconnect" note | E3 | `GET /api/pots`. A pot share is never queued offline. | Live |
 | **Barcode** | B3, P10 | No barcode lookup | Phase 8 |
 | **Repeat Monday's** | B2 | `GET /api/diary/:date/previous-meals`, then `POST /api/diary/:date/copy` with `mealType` | Live |
 
@@ -95,14 +100,29 @@ which also returns the amount you last logged.
 
 | Step or button | Board | Server | Status |
 |---|---|---|---|
-| Household, members, **Invite someone** | H1 | No households or invites | Phase 5 |
-| **Save pot & tell Mia** | H2 | No recipes or pots | Phase 5 |
-| **Add my 300 g**, **Not tonight** | H3 | No pot shares | Phase 5 |
-| **Add to dinner** from a pot | H4 | No pot shares | Phase 5 |
+| Household, members | H1 | `GET /api/household` | Live |
+| **Invite someone** | H1 | `POST /api/household/invites`. The link works once and for 7 days. The server keeps only a hash of it. | Live |
+| Remove a member (owner only), **Leave kitchen** | H1 | `DELETE /api/household/members/:userId`, `POST /api/household/leave` | Live |
+| Open an invite link, **Join** | H1 | `POST /api/household/invites/preview`, `POST /api/household/join` | Live |
+| **Save pot & tell Mia** | H2 | `POST /api/pots` | Live |
+| Pot card, **Add my 300 g** | H3 | `GET /api/pots`, then `POST /api/diary/:date/pot-shares` | Live |
+| **Not tonight** | H3 | `POST /api/pots/:id/dismiss` | Live |
+| **Add to dinner** from a pot, grams, bowls or % of pot | H4 | `GET /api/pots/:id`, `POST /api/diary/:date/pot-shares` | Live |
+
+Others see each share as grams only. A share cannot take more than is
+left in the pot.
 
 ## Flow 5: Recipes
 
-No recipe screen is designed yet. Every step needs phase 5.
+Penpot has no recipe boards. The app follows the flow map.
+
+| Step or button | Board | Server | Status |
+|---|---|---|---|
+| Recipe list | Not designed | `GET /api/recipes` | Live |
+| New recipe: name, ingredients, servings and weight | Not designed | `GET /api/foods/search`, `POST /api/recipes` | Live |
+| Log a portion | Not designed | `GET /api/recipes/:id`, `POST /api/diary/:date/recipe-portions` | Live |
+| Cook it as a shared pot | H2 | `POST /api/pots` | Live |
+| Edit a recipe | Not designed | None | Later |
 
 ## Flow 6: Weekly check-in
 
@@ -148,7 +168,8 @@ How the numbers are made:
 | Copy a day | C2 (copy icon) | `POST /api/diary/:date/copy` | Live |
 | Edit or delete a quick add | Not designed | `PATCH /api/diary/quick-add/:id`, `DELETE /api/diary/entries/:id` | Live |
 | Nutrition | C3 | Totals come from the diary day | Live |
-| "Shared pot" badge | C2 | No pots | Phase 5 |
+| "Shared pot" badge, edit or delete a share | C2 | `PATCH /api/diary/portions/:id`, `DELETE /api/diary/entries/:id`. The grams go back to the pot. | Live |
+| Copy a day with a pot share | C2 | `POST /api/diary/:date/copy`. The copy takes nothing from the pot. | Live |
 
 ## Flow 8: Account and data
 
@@ -157,8 +178,8 @@ How the numbers are made:
 | Goals: target, goal, pace, macros | C4 | `GET /api/goals`, `PUT /api/goals` | Live |
 | Units | C5 | `PATCH /api/me` | Live |
 | **Sign out** | C5 | `/api/auth/sign-out` | Live |
-| Household | C5 | No households | Phase 5 |
-| Food sources | C5 | USDA search is live. No settings route. | Phase 5 |
+| Household | C5 | `GET /api/household` | Live |
+| Food sources | C5 | Read only: USDA and the kitchen's recipes. No settings route. | Live |
 | **Export my data** | C5 | No export | Phase 7 |
 | **Delete account** | C5 | No delete | Phase 7 |
 | AI for photos | C5, M2 | No AI settings | Phase 8 |
@@ -196,12 +217,12 @@ Anthropic, OpenAI, or an OpenAI-compatible server such as Ollama.
 Penpot has 42 phone screens. To count them, run
 `ls docs/design/penpot | grep -vcE "^(Flow|Tokens)"`.
 
-- **11 screens need only live routes:** B4, B5, C3, C4, E1, E4, F1.4,
-  F1.5, F1.6, F1.6b and F1.7.
-- **9 screens work in part:** B1, B2, B3, C1, C2, C5, E2, E3 and F1.1.
-  The tables above name the part that waits.
-- **22 screens wait for phases 5 and 7 to 10:** F1.2, F1.3, F1.8, H1 to
-  H4, M1 to M5 and P1 to P10.
+- **19 screens need only live routes:** B4, B5, C2, C3, C4, E1, E2, E3,
+  E4, F1.4, F1.5, F1.6, F1.6b, F1.7, F1.8 and H1 to H4.
+- **6 screens work in part:** B1, B2, B3, C1, C5 and F1.1. The tables
+  above name the part that waits.
+- **17 screens wait for phases 7 to 10:** F1.2, F1.3, M1 to M5 and P1 to
+  P10.
 
 The tab bar on B2, C2, C5, E1 and E3 shows **Snap** (phase 8). The app
 shows **Log** in its place until phase 8 ships. **Progress** is live.

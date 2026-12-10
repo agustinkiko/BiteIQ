@@ -13,8 +13,12 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthGate } from "@/auth/AuthGate";
 import { colors } from "@/config/theme";
 import { AppNavigator } from "@/navigation/AppNavigator";
+import { captureInviteFromUrl } from "@/services/inviteLink";
 import { useAppStore } from "@/store/useAppStore";
 import { useOfflineStore } from "@/store/useOfflineStore";
+
+// An invite link opens the web app at /join/<token>. Keep the token, show "/".
+captureInviteFromUrl();
 
 /** Keeps navigator backgrounds on-palette during screen transitions. */
 const navigationTheme: Theme = {

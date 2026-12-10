@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
 import { authClient } from "@/auth/authClient";
 import { AppText } from "@/components/AppText";
+import { Avatar, AvatarStack } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { CaloriesHero } from "@/components/CaloriesHero";
 import { Card } from "@/components/Card";
@@ -13,14 +14,19 @@ import { PressableScale, Reveal } from "@/components/motion";
 import { ProgressBar } from "@/components/ProgressBar";
 import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
+import { KitchenBadge } from "@/components/SourceBadge";
 import { waterServingMl } from "@/config/defaults";
 import { DEVELOPMENT_PREVIEW, featureFlags } from "@/config/features";
 import { colors, dataColors, gradients, radius, spacing } from "@/config/theme";
 import { useDayLog } from "@/hooks/useDayLog";
+import { useHousehold, usePots, useRefreshHousehold } from "@/hooks/useHousehold";
 import { PreviousMeal, createClientId, diaryRepository } from "@/repositories/diaryRepository";
+import { Pot, householdRepository, potKcalPer100g } from "@/repositories/householdRepository";
 import { CheckIn, weightRepository } from "@/repositories/weightRepository";
 import { mealWord } from "@/services/amounts";
 import { daysBetween, fromDateKey, todayKey } from "@/services/dates";
+import { useInviteStore } from "@/services/inviteLink";
+import { mealTypeForNow } from "@/services/meals";
 import { exerciseCalories, exerciseMinutes, ratio } from "@/services/nutritionMath";
 import { formatKcal, missingDataLines } from "@/services/weightPresentation";
 import { useAppStore } from "@/store/useAppStore";
@@ -33,12 +39,66 @@ const mealSlots: { type: MealType; label: string }[] = [
   { type: "snack", label: "Snacks" }
 ];
 
-/** Today, after the Penpot boards E1 (empty day), B2 (with logs) and E3 (offline). Always shows today. */
+/**
+ * Today, after the Penpot boards E1 (empty day), B2 (with logs), E3 (offline)
+ * and H3 (a shared pot waiting). Always shows today.
+ */
 export function HomeScreen({ navigation }: any) {
   const goal = useAppStore((state) => state.goal);
   const addWater = useAppStore((state) => state.addWater);
   const userId = authClient.useSession().data?.user.id;
-  const { date, log, totals, isLoading, isError, isOffline, pendingCount, copyFrom } = useDayLog(todayKey());
+  const { date, log, totals, isLoading, isError, isOffline, pendingCount, copyFrom, createPotShare } = useDayLog(todayKey());
+  const { household } = useHousehold();
+  const pots = usePots(Boolean(household));
+  const refreshHousehold = useRefreshHousehold();
+  const potList: Pot[] = pots.data ?? [];
+  // H3: a pot someone else cooked, that you have not taken from or skipped.
+  const waitingPots = potList.filter(
+    (pot) => pot.open && !pot.cook.isYou && !pot.dismissed && !pot.shares.some((share) => share.isYou)
+  );
+  const [potBusy, setPotBusy] = useState<string>();
+  const potShareIds = useRef(new Map<string, string>());
+
+  // An invite link opened before sign-in waits here until the person is in the app.
+  const pendingInvite = useInviteStore((state) => state.token);
+  useEffect(() => {
+    if (pendingInvite) navigation.navigate("JoinKitchen");
+  }, [navigation, pendingInvite]);
+
+  async function addPotShare(pot: Pot) {
+    if (potBusy) return;
+    const grams = Math.round(Number(pot.suggestedGrams));
+    const mealType = mealTypeForNow();
+    // A failed add keeps its id, so a second tap cannot take from the pot twice.
+    const clientId = potShareIds.current.get(pot.id) ?? createClientId();
+    potShareIds.current.set(pot.id, clientId);
+    setPotBusy(pot.id);
+    setNotice(undefined);
+    try {
+      await createPotShare({ potId: pot.id, grams, mealType, clientId });
+      potShareIds.current.delete(pot.id);
+      setNotice(`Added ${grams.toLocaleString("en-US")} g of ${pot.name} to ${mealWord(mealType)}.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Your share was not added. Try again.");
+    } finally {
+      setPotBusy(undefined);
+      void refreshHousehold();
+    }
+  }
+
+  async function skipPot(pot: Pot) {
+    if (potBusy) return;
+    setPotBusy(pot.id);
+    setNotice(undefined);
+    try {
+      await householdRepository.dismissPot(pot.id);
+      void refreshHousehold();
+    } catch (error) {
+      setNotice(error instanceof Error && !(error instanceof TypeError) ? error.message : "Shared pots need a connection. Try again when you're back online.");
+    } finally {
+      setPotBusy(undefined);
+    }
+  }
   const burned = exerciseCalories(log);
   const logged = log.meals.some((meal) => meal.entries.length > 0);
   const [repeating, setRepeating] = useState<MealType>();
@@ -53,7 +113,15 @@ export function HomeScreen({ navigation }: any) {
   const previous: PreviousMeal[] = previousMeals.data ?? [];
   // Today stays mounted behind the other tabs. Food logged for an earlier day on the Diary tab must show here on return.
   const refetchPrevious = previousMeals.refetch;
-  useEffect(() => navigation.addListener("focus", () => void refetchPrevious()), [navigation, refetchPrevious]);
+  const refetchPots = pots.refetch;
+  useEffect(
+    () =>
+      navigation.addListener("focus", () => {
+        void refetchPrevious();
+        if (household) void refetchPots();
+      }),
+    [navigation, refetchPrevious, refetchPots, household]
+  );
   const checkIn = useQuery({
     queryKey: ["weight", userId, "check-in"],
     enabled: Boolean(userId),
@@ -92,7 +160,11 @@ export function HomeScreen({ navigation }: any) {
   return (
     <Screen contentStyle={styles.screen}>
       <Reveal index={0}>
-        <ScreenTitle overline={headerDate(date)} title="Today" />
+        <ScreenTitle
+          overline={headerDate(date)}
+          title="Today"
+          right={household ? <AvatarStack people={household.members} /> : undefined}
+        />
       </Reveal>
 
       <Reveal index={1}>
@@ -127,6 +199,18 @@ export function HomeScreen({ navigation }: any) {
       ) : isError ? (
         <Notice icon="alert-circle-outline" message="Your diary didn't load. Try again in a moment." />
       ) : null}
+
+      {waitingPots.map((pot, index) => (
+        <Reveal key={pot.id} index={2 + index}>
+          <PotCard
+            pot={pot}
+            busy={potBusy === pot.id}
+            onOpen={() => navigation.navigate("PotShare", { potId: pot.id, date, mealType: mealTypeForNow() })}
+            onAdd={() => void addPotShare(pot)}
+            onSkip={() => void skipPot(pot)}
+          />
+        </Reveal>
+      ))}
 
       {notice ? (
         <View accessibilityRole="alert" style={styles.notice}>
@@ -184,6 +268,10 @@ export function HomeScreen({ navigation }: any) {
         </View>
       ) : null}
 
+      {household && (isOffline || pendingCount > 0) ? (
+        <AppText variant="small" color={colors.muted}>Shared pots update when you reconnect.</AppText>
+      ) : null}
+
       {featureFlags.mealPhoto.enabled || featureFlags.barcode.enabled || featureFlags.voice.enabled ? (
         <View style={styles.previews}>
           <View style={styles.quickRow}>
@@ -235,14 +323,6 @@ function headerDate(key: string): string {
   return fromDateKey(key).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
 
-function mealTypeForNow(): MealType {
-  const hour = new Date().getHours();
-  if (hour < 10) return "breakfast";
-  if (hour < 15) return "lunch";
-  if (hour < 21) return "dinner";
-  return "snack";
-}
-
 function MealCard({
   label,
   meals,
@@ -264,6 +344,7 @@ function MealCard({
   const entries = meals.flatMap((meal) => meal.entries);
   const calories = entries.reduce((sum, entry) => sum + entry.foodItem.nutrition.calories, 0);
   const waiting = meals.some((meal) => meal.pendingSync);
+  const fromPot = meals.some((meal) => meal.capturedWith === "pot");
   return (
     <PressableScale accessibilityRole="button" accessibilityLabel={`${label}, add food`} onPress={onPress} pressedScale={0.98}>
       <Card style={styles.mealCard}>
@@ -272,6 +353,7 @@ function MealCard({
           <AppText variant="small" color={colors.muted} numberOfLines={1}>
             {entries.length ? entries.map((entry) => entry.foodItem.name).join(", ") : "Not logged yet"}
           </AppText>
+          {fromPot ? <KitchenBadge label="Shared pot" /> : null}
         </View>
         {entries.length ? (
           <View style={styles.mealEnd}>
@@ -310,6 +392,42 @@ function repeatLabel(fromDate: string, today: string): string {
     ? day.toLocaleDateString("en-US", { weekday: "long" })
     : day.toLocaleDateString("en-US", { month: "short", day: "numeric" });
   return `Repeat ${name}'s`;
+}
+
+/** H3: someone cooked a pot. One tap adds your usual share; "Not tonight" hides it for you. */
+function PotCard({ pot, busy, onOpen, onAdd, onSkip }: { pot: Pot; busy: boolean; onOpen: () => void; onAdd: () => void; onSkip: () => void }) {
+  const cooked = Number(pot.cookedGrams);
+  const grams = Math.round(Number(pot.suggestedGrams));
+  const taken = pot.shares.map((share) => `${share.name} ${Math.round(Number(share.grams)).toLocaleString("en-US")} g`).join(", ");
+  return (
+    <Card style={styles.potCard}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${pot.cook.name} cooked ${pot.name}. Log your share`} onPress={onOpen} style={styles.potHead}>
+        <View>
+          <Avatar name={pot.cook.name} size={44} />
+          <View style={styles.potBadge}>
+            <Ionicons name="basket-outline" size={12} color={colors.primaryDeep} />
+          </View>
+        </View>
+        <View style={styles.flex}>
+          <AppText weight="700" numberOfLines={2}>{pot.cook.name} cooked {pot.name}</AppText>
+          <AppText variant="small" color={colors.muted}>
+            {Math.round(potKcalPer100g(pot))} kcal / 100 g · {Math.round(Number(pot.leftGrams)).toLocaleString("en-US")} g left in the pot
+          </AppText>
+        </View>
+      </Pressable>
+      <ProgressBar value={cooked > 0 ? Number(pot.takenGrams) / cooked : 0} color={colors.accent} height={10} />
+      <AppText variant="tiny" color={colors.muted}>{taken ? `Taken so far: ${taken}` : "Nobody has taken any yet"}</AppText>
+      <View style={styles.potActions}>
+        <PressableScale accessibilityRole="button" accessibilityLabel={`Add my ${grams} g`} disabled={busy || grams <= 0} onPress={onAdd} style={styles.potAdd} pressedScale={0.96}>
+          <GradientFill gradient={gradients.action} fill />
+          {busy ? <ActivityIndicator color={colors.onPrimary} size="small" /> : <AppText weight="700" color={colors.onPrimary}>Add my {grams.toLocaleString("en-US")} g</AppText>}
+        </PressableScale>
+        <PressableScale accessibilityRole="button" accessibilityLabel="Not tonight" disabled={busy} onPress={onSkip} style={styles.potSkip} pressedScale={0.96}>
+          <AppText weight="700">Not tonight</AppText>
+        </PressableScale>
+      </View>
+    </Card>
+  );
 }
 
 /** Shown on Today while this week's check-in waits for an answer. */
@@ -387,6 +505,24 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primarySoft
   },
   meals: { gap: spacing.md },
+  potCard: { gap: spacing.md },
+  potHead: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  potBadge: {
+    position: "absolute",
+    right: -4,
+    bottom: -4,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.primarySoft,
+    borderWidth: 1.5,
+    borderColor: colors.surface
+  },
+  potActions: { flexDirection: "row", gap: spacing.md },
+  potAdd: { flex: 1.4, minHeight: 44, borderRadius: radius.button, overflow: "hidden", alignItems: "center", justifyContent: "center" },
+  potSkip: { flex: 1, minHeight: 44, borderRadius: radius.button, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceRaised },
   mealCard: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   checkInIcon: { width: 40, height: 40, borderRadius: 20, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md },

@@ -31,6 +31,13 @@
       "breakpoints": true
     },
     {
+      "idx": 4,
+      "version": "7",
+      "when": 1796900000000,
+      "tag": "0004_households",
+      "breakpoints": true
+    },
+    {
       "idx": 5,
       "version": "7",
       "when": 1796900100000,

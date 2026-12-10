@@ -51,6 +51,29 @@ export type RootStackParamList = {
     date: string;
   };
   Goals: undefined;
+  /** Household (H1): the kitchen, its members and invites. */
+  Household: undefined;
+  /** Opened from an invite link, or a link pasted on Household. */
+  JoinKitchen: { token?: string } | undefined;
+  /** "log" adds a portion to a meal; "pot" picks the recipe for a shared pot. */
+  Recipes:
+    | { mode: "browse" }
+    | { mode: "log"; date: string; mealType: MealType }
+    | { mode: "pot" };
+  /** `name` starts the name field, e.g. from a search that found nothing. */
+  NewRecipe: { name?: string; date?: string; mealType?: MealType } | undefined;
+  /** Log a portion of `recipeId`. With `mealId` and `entryId` it edits a logged portion or pot share. */
+  RecipePortion: {
+    date: string;
+    mealType: MealType;
+    recipeId?: string;
+    mealId?: string;
+    entryId?: string;
+  };
+  /** New shared pot (H2). */
+  NewPot: { recipeId: string };
+  /** Log your share (H4). */
+  PotShare: { potId: string; date?: string; mealType?: MealType };
   /** Log a weight. With a logged weigh-in's values it edits that one. */
   WeighIn: { id: string; localDate: string; weightKg: number } | undefined;
   CheckIn: undefined;

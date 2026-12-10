@@ -1,6 +1,6 @@
 export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
 
-export type CaptureMode = "photo" | "barcode" | "label" | "text" | "voice" | "search" | "quick";
+export type CaptureMode = "photo" | "barcode" | "label" | "text" | "voice" | "search" | "quick" | "recipe" | "pot";
 
 export type ProvenanceSource =
   | "ai_vision"
@@ -292,6 +292,10 @@ export type FoodItem = {
   grams?: number;
   sourceFoodId?: string;
   servingId?: string;
+  /** A recipe portion or pot share points at its recipe, while the recipe exists. */
+  recipeId?: string;
+  /** A pot share points at its pot. A copied share has none. */
+  potId?: string;
   /** Totals for `quantity` servings, not per serving. */
   nutrition: NutritionEstimate;
   confidence: number;

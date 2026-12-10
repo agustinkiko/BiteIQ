@@ -220,3 +220,29 @@ it("shows an entry that waits for a connection as not synced and does not open i
   fireEvent.press(screen.getByRole("button", { name: "Greek yogurt, 2%, 200 g, 146 kcal, not synced" }));
   await waitFor(() => expect(navigation.navigate).not.toHaveBeenCalled());
 });
+
+it("marks a pot share and opens it in the portion editor", () => {
+  const pot: Meal = {
+    id: "entry-pot",
+    title: "Chicken adobo",
+    mealType: "dinner",
+    capturedWith: "pot",
+    capturedAt: `${date}T11:00:00.000Z`,
+    entries: [{
+      id: "entry-pot",
+      userEdited: false,
+      foodItem: {
+        id: "entry-pot", name: "Chicken adobo", servingSize: "1 g", quantity: 200, grams: 200, potId: "pot-1",
+        nutrition: { ...emptyNutrition(), calories: 300 }, confidence: 1, provenance: ["nutrition_database"]
+      }
+    }]
+  };
+  setMeals([breakfast, pot]);
+  const navigation = renderDiary();
+
+  expect(screen.getByText("Shared pot")).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: /^Chicken adobo, .*300 kcal$/ }));
+  expect(navigation.navigate).toHaveBeenCalledWith("RecipePortion", {
+    date, mealType: "dinner", mealId: "entry-pot", entryId: "entry-pot"
+  });
+});

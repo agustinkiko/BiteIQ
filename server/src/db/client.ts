@@ -14,6 +14,7 @@ function connect(databaseUrl: string) {
 }
 
 export type BiteIqDatabase = ReturnType<typeof connect>;
+export type BiteIqTransaction = Parameters<Parameters<BiteIqDatabase["transaction"]>[0]>[0];
 
 export function createDb(databaseUrl: string): BiteIqDatabase {
   return connect(databaseUrl);
