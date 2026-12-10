@@ -16,6 +16,8 @@ import { snapRoute, useAiSettings, usePhotoQueueLifecycle } from "@/hooks/usePho
 import { useOfflineDiaryLifecycle } from "@/hooks/useServerDayLog";
 import { AiSettings, aiKeys } from "@/repositories/aiRepository";
 import { AiSettingsScreen } from "@/screens/AiSettingsScreen";
+import { AssistantActivityScreen } from "@/screens/AssistantActivityScreen";
+import { AssistantsScreen } from "@/screens/AssistantsScreen";
 import { BarcodeScreen } from "@/screens/BarcodeScreen";
 import { CheckInScreen } from "@/screens/CheckInScreen";
 import { DeleteAccountScreen } from "@/screens/DeleteAccountScreen";
@@ -85,6 +87,8 @@ export function AppNavigator() {
       <Stack.Screen name="Nutrition" component={NutritionScreen} />
       {featureFlags.exercise.enabled ? <Stack.Screen name="Exercise" component={ExerciseScreen} /> : null}
       <Stack.Screen name="Goals" component={GoalsScreen} />
+      <Stack.Screen name="Assistants" component={AssistantsScreen} />
+      <Stack.Screen name="AssistantActivity" component={AssistantActivityScreen} />
       <Stack.Screen name="Household" component={HouseholdScreen} />
       <Stack.Screen name="JoinKitchen" component={JoinKitchenScreen} />
       <Stack.Screen name="Recipes" component={RecipesScreen} />

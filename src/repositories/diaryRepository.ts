@@ -50,6 +50,8 @@ type DiaryEntryCommon = {
   /** Days cached before photo logging have neither field. */
   captureMethod?: CaptureMethod | null;
   photoId?: string | null;
+  /** The assistant that made or last changed this entry. Days cached before phase 9 have none. */
+  assistant?: { connectionId: string; name: string } | null;
 };
 
 /** A food from the database, with the serving and weight that were eaten. */

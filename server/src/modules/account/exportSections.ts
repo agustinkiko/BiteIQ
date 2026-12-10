@@ -5,6 +5,9 @@ import type { BiteIqDatabase } from "../../db/client.js";
 import {
   account,
   aiSettings,
+  assistantActivity,
+  assistantConnections,
+  assistantSettings,
   dailyNutritionSummaries,
   diaryDays,
   foodEntries,
@@ -13,6 +16,9 @@ import {
   kitchenMembers,
   kitchens,
   mealPhotos,
+  oauthAuthorizationRequests,
+  oauthClients,
+  oauthTokens,
   potDismissals,
   pots,
   recipeIngredients,
@@ -25,6 +31,7 @@ import {
   weeklyCheckIns,
   weighIns,
 } from "../../db/schema/index.js";
+import { DEFAULT_ALLOWED_SCOPES } from "../assistants/scopes.js";
 import { createHouseholdRepository } from "../household/repository.js";
 
 /** Bump when a section changes shape in a way an importer must know about. */
@@ -56,12 +63,27 @@ export const exportSections: readonly ExportSection[] = [
   { name: "aiSettings", tables: [aiSettings], read: readAiSettings },
   { name: "usualPortions", tables: [usualPortions], read: readUsualPortions },
   { name: "mealPhotos", tables: [mealPhotos], read: readMealPhotos },
+  { name: "assistantAccess", tables: [assistantSettings], read: readAssistantAccess },
+  { name: "assistantConnections", tables: [assistantConnections], read: readAssistantConnections },
+  { name: "assistantActivity", tables: [assistantActivity], read: readAssistantActivity },
 ];
 
 export const tablesNotExported: readonly { table: PgTable; reason: string }[] = [
   {
     table: session,
     reason: "Sign-in sessions are secret tokens for one device. They are not the person's data and stop working once the account is gone.",
+  },
+  {
+    table: oauthClients,
+    reason: "MCP clients register themselves and belong to no one. The person's link to a client is in assistantConnections, by name.",
+  },
+  {
+    table: oauthAuthorizationRequests,
+    reason: "Sign-in requests from assistants last 15 minutes and hold PKCE challenges and a hash of a one-use code. They are not the person's data.",
+  },
+  {
+    table: oauthTokens,
+    reason: "Assistant access and refresh tokens are secrets. Only their hashes are stored, which are of no use to the person.",
   },
   {
     table: kitchenInvites,
@@ -276,4 +298,50 @@ async function readMealPhotos(db: BiteIqDatabase, userId: string) {
     .where(eq(mealPhotos.userId, userId))
     .orderBy(asc(mealPhotos.createdAt));
   return rows.map(({ thumbnail, ...photo }) => ({ ...photo, thumbnailJpegBase64: thumbnail.toString("base64") }));
+}
+
+/**
+ * The most an assistant may do, as the switches on Me, Assistants show it.
+ * Until the person changes a switch, that is the default set, with no `updatedAt`.
+ */
+async function readAssistantAccess(db: BiteIqDatabase, userId: string) {
+  const [settings] = await db.select().from(assistantSettings).where(eq(assistantSettings.userId, userId));
+  return settings ? withoutUserId(settings) : { allowedScopes: [...DEFAULT_ALLOWED_SCOPES], updatedAt: null };
+}
+
+/** Each assistant the person approved, by name. Never its tokens or OAuth client details. */
+async function readAssistantConnections(db: BiteIqDatabase, userId: string) {
+  return db
+    .select({
+      id: assistantConnections.id,
+      name: assistantConnections.clientName,
+      scopes: assistantConnections.grantedScopes,
+      createdAt: assistantConnections.createdAt,
+      lastUsedAt: assistantConnections.lastUsedAt,
+      removedAt: assistantConnections.revokedAt,
+    })
+    .from(assistantConnections)
+    .where(eq(assistantConnections.userId, userId))
+    .orderBy(asc(assistantConnections.createdAt));
+}
+
+/** What assistants read, changed or were refused, as on M5. `change` holds the before and after Undo uses. */
+async function readAssistantActivity(db: BiteIqDatabase, userId: string) {
+  return db
+    .select({
+      id: assistantActivity.id,
+      connectionId: assistantActivity.connectionId,
+      tool: assistantActivity.tool,
+      outcome: assistantActivity.outcome,
+      summary: assistantActivity.summary,
+      detail: assistantActivity.detail,
+      missingScope: assistantActivity.missingScope,
+      change: assistantActivity.change,
+      undoneAt: assistantActivity.undoneAt,
+      allowedAt: assistantActivity.allowedAt,
+      createdAt: assistantActivity.createdAt,
+    })
+    .from(assistantActivity)
+    .where(eq(assistantActivity.userId, userId))
+    .orderBy(asc(assistantActivity.createdAt));
 }

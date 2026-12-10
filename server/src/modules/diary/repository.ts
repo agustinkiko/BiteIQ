@@ -1,11 +1,21 @@
 import { createHash } from "node:crypto";
 
 import { Decimal } from "decimal.js";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  between,
+  eq,
+  inArray,
+  isNull,
+  sql,
+  TransactionRollbackError,
+} from "drizzle-orm";
 import { z } from "zod";
 
 import type { BiteIqDatabase, BiteIqTransaction } from "../../db/client.js";
 import {
+  assistantConnections,
   dailyNutritionSummaries,
   diaryDays,
   foodEntries,
@@ -15,6 +25,8 @@ import {
   foods,
   mealPhotos,
   nutrientDefinitions,
+  pots,
+  recipes,
   userGoals,
   userProfiles,
 } from "../../db/schema/index.js";
@@ -50,6 +62,36 @@ const authenticatedUserIdSchema = z.string().uuid();
 
 type DiaryTransaction = BiteIqTransaction;
 type StoredEntry = typeof foodEntries.$inferSelect;
+
+/** A stored entry as JSON, so the assistant activity log can hold it for Undo. */
+export type EntrySnapshot = Omit<
+  StoredEntry,
+  "consumedAt" | "createdAt" | "updatedAt"
+> & { consumedAt: string; createdAt: string; updatedAt: string };
+
+export interface EntryChange {
+  before: EntrySnapshot | null;
+  after: EntrySnapshot | null;
+}
+
+/**
+ * Who changes the diary, when it is an assistant. `record` runs inside the
+ * change's transaction, so the activity log and the diary always agree.
+ */
+export interface EntryActor {
+  connectionId: string;
+  record: (transaction: DiaryTransaction, change: EntryChange) => Promise<void>;
+}
+
+/** `pot_short`: the entry was a pot share and the pot no longer has its grams left. */
+export type RevertResult = "reverted" | "already_undone" | "changed_since" | "pot_short";
+
+export interface DailyTotal {
+  localDate: string;
+  calorieTotal: string;
+  nutrientTotals: NutrientValues;
+  entryCount: number;
+}
 
 /** The columns that say what was eaten. Each entry kind fills them differently. */
 type EntryValues = Pick<
@@ -123,19 +165,21 @@ export function createDiaryRepository(db: BiteIqDatabase) {
     async createEntry(
       userId: string,
       input: CreateDiaryEntryInput,
+      actor?: EntryActor,
     ): Promise<DiaryDayDto> {
       const quantity = normalizeInputQuantity(input.quantity);
       return insertEntry(db, userId, input, async (transaction) => ({
         ...(await foodEntryValues(transaction, input.foodId, input.servingId, quantity)),
         ...(await captureValues(transaction, userId, input.captureMethod, input.photoId)),
-      }));
+      }), actor);
     },
 
     async createQuickAdd(
       userId: string,
       input: CreateQuickAddInput,
+      actor?: EntryActor,
     ): Promise<DiaryDayDto> {
-      return insertEntry(db, userId, input, async () => quickAddValues(input));
+      return insertEntry(db, userId, input, async () => quickAddValues(input), actor);
     },
 
     /** A portion of a recipe the person can see, priced from the recipe's total weight. */
@@ -177,6 +221,7 @@ export function createDiaryRepository(db: BiteIqDatabase) {
       userId: string,
       entryId: string,
       input: UpdatePortionInput,
+      actor?: EntryActor,
     ): Promise<DiaryDayDto | null> {
       return replaceEntry(db, userId, entryId, input, async (transaction, existing) => {
         if (
@@ -203,28 +248,167 @@ export function createDiaryRepository(db: BiteIqDatabase) {
           },
           { recipeId: existing.recipeId, potId: existing.potId },
         );
-      });
+      }, actor);
     },
 
     async updateEntry(
       userId: string,
       entryId: string,
       input: UpdateDiaryEntryInput,
+      actor?: EntryActor,
     ): Promise<DiaryDayDto | null> {
       const quantity = normalizeInputQuantity(input.quantity);
       return replaceEntry(db, userId, entryId, input, (transaction) =>
         foodEntryValues(transaction, input.foodId, input.servingId, quantity),
-      );
+      actor);
     },
 
     async updateQuickAdd(
       userId: string,
       entryId: string,
       input: UpdateQuickAddInput,
+      actor?: EntryActor,
     ): Promise<DiaryDayDto | null> {
       return replaceEntry(db, userId, entryId, input, async () =>
         quickAddValues(input),
-      );
+      actor);
+    },
+
+    async findEntry(
+      userId: string,
+      entryId: string,
+    ): Promise<{ entry: DiaryEntryDto; localDate: string } | null> {
+      const ownerId = authenticatedUserIdSchema.parse(userId);
+      const id = z.string().uuid().parse(entryId);
+      const [row] = await db
+        .select({
+          entry: foodEntries,
+          localDate: diaryDays.localDate,
+          assistantName: assistantConnections.clientName,
+        })
+        .from(foodEntries)
+        .innerJoin(diaryDays, eq(diaryDays.id, foodEntries.diaryDayId))
+        .leftJoin(
+          assistantConnections,
+          eq(assistantConnections.id, foodEntries.assistantConnectionId),
+        )
+        .where(and(eq(foodEntries.id, id), eq(foodEntries.userId, ownerId)))
+        .limit(1);
+      return row
+        ? { entry: entryDto(row.entry, row.assistantName), localDate: row.localDate }
+        : null;
+    },
+
+    /** One row per day from `from` to `to` that has a saved summary. */
+    async dailyTotals(
+      userId: string,
+      from: string,
+      to: string,
+    ): Promise<DailyTotal[]> {
+      const ownerId = authenticatedUserIdSchema.parse(userId);
+      const range = [localDateSchema.parse(from), localDateSchema.parse(to)] as const;
+      const summaries = await db
+        .select()
+        .from(dailyNutritionSummaries)
+        .where(
+          and(
+            eq(dailyNutritionSummaries.userId, ownerId),
+            between(dailyNutritionSummaries.localDate, ...range),
+          ),
+        )
+        .orderBy(asc(dailyNutritionSummaries.localDate));
+      const counts = await db
+        .select({ localDate: diaryDays.localDate, entries: sql<number>`count(*)::int` })
+        .from(foodEntries)
+        .innerJoin(diaryDays, eq(diaryDays.id, foodEntries.diaryDayId))
+        .where(and(eq(foodEntries.userId, ownerId), between(diaryDays.localDate, ...range)))
+        .groupBy(diaryDays.localDate);
+      const entriesOn = new Map(counts.map((row) => [row.localDate, Number(row.entries)]));
+      return summaries.map((row) => ({
+        localDate: row.localDate,
+        calorieTotal: row.calorieTotal,
+        nutrientTotals: row.nutrientTotals as NutrientValues,
+        entryCount: entriesOn.get(row.localDate) ?? 0,
+      }));
+    },
+
+    /**
+     * Puts an entry back the way it was before an assistant changed it.
+     * `claim` marks the activity row undone and says whether it was the first
+     * claim, so a second Undo changes nothing. The entry must still be as the
+     * assistant left it (`expectedUpdatedAt`, or gone when that is null).
+     */
+    async revertEntry(
+      userId: string,
+      revert: {
+        entryId: string;
+        expectedUpdatedAt: string | null;
+        restore: EntrySnapshot | null;
+      },
+      claim: (transaction: DiaryTransaction) => Promise<boolean>,
+    ): Promise<RevertResult> {
+      const ownerId = authenticatedUserIdSchema.parse(userId);
+      const id = z.string().uuid().parse(revert.entryId);
+      let refusal: "changed_since" | "pot_short" = "changed_since";
+      return db.transaction(async (transaction) => {
+        if (!(await claim(transaction))) return "already_undone";
+        await advisoryLock(transaction, `diary-entry:${id}`);
+        const current = await findOwnedEntry(transaction, ownerId, id);
+        // The person already deleted what the assistant added: nothing to put back.
+        if (!current && !revert.restore) return "reverted" as const;
+        const currentUpdatedAt = current?.entry.updatedAt.toISOString() ?? null;
+        if (currentUpdatedAt !== revert.expectedUpdatedAt) {
+          transaction.rollback();
+        }
+
+        const dayIds = new Set<string>();
+        if (current) dayIds.add(current.entry.diaryDayId);
+        if (revert.restore) dayIds.add(revert.restore.diaryDayId);
+        const touched = await transaction
+          .select()
+          .from(diaryDays)
+          .where(and(eq(diaryDays.userId, ownerId), inArray(diaryDays.id, [...dayIds])))
+          .orderBy(asc(diaryDays.localDate));
+        for (const day of touched) {
+          await advisoryLock(transaction, diaryLockKey(ownerId, day.localDate));
+        }
+
+        if (!revert.restore) {
+          await transaction
+            .delete(foodEntries)
+            .where(and(eq(foodEntries.id, id), eq(foodEntries.userId, ownerId)));
+        } else {
+          const row = await withLiveReferences(transaction, storedEntryFromSnapshot(revert.restore));
+          if (row.userId !== ownerId || row.id !== id) {
+            throw new Error("REVERT_OWNER_MISMATCH");
+          }
+          if (row.potId && row.consumedGrams && !(await potHasRoom(transaction, row.potId, row.consumedGrams, id))) {
+            refusal = "pot_short";
+            transaction.rollback();
+          }
+          if (current) {
+            await transaction
+              .update(foodEntries)
+              .set(row)
+              .where(and(eq(foodEntries.id, id), eq(foodEntries.userId, ownerId)));
+          } else {
+            await transaction.insert(foodEntries).values(row);
+          }
+        }
+
+        for (const day of touched) {
+          await persistSummary(
+            transaction,
+            ownerId,
+            day.localDate,
+            day.goalSnapshot as DiaryGoalSnapshot,
+          );
+        }
+        return "reverted" as const;
+      }).catch((error: unknown) => {
+        if (isRollback(error)) return refusal;
+        throw error;
+      });
     },
 
     /**
@@ -393,6 +577,7 @@ export function createDiaryRepository(db: BiteIqDatabase) {
     async deleteEntry(
       userId: string,
       entryId: string,
+      actor?: EntryActor,
     ): Promise<DiaryDayDto | null> {
       const ownerId = authenticatedUserIdSchema.parse(userId);
       const id = z.string().uuid().parse(entryId);
@@ -412,6 +597,10 @@ export function createDiaryRepository(db: BiteIqDatabase) {
           existing.localDate,
           day.goalSnapshot as DiaryGoalSnapshot,
         );
+        await actor?.record(transaction, {
+          before: entrySnapshot(existing.entry),
+          after: null,
+        });
         return loadDiary(transaction, ownerId, existing.localDate);
       });
     },
@@ -425,6 +614,7 @@ async function insertEntry(
   userId: string,
   input: EntryPlacement & { clientId: string },
   buildValues: BuildEntryValues,
+  actor?: EntryActor,
 ): Promise<DiaryDayDto> {
   const ownerId = authenticatedUserIdSchema.parse(userId);
   return db.transaction(async (transaction) => {
@@ -439,21 +629,26 @@ async function insertEntry(
     await advisoryLock(transaction, diaryLockKey(ownerId, localDate));
     const day = await ensureDiaryDay(transaction, ownerId, localDate);
     const values = await buildValues(transaction);
-    await transaction.insert(foodEntries).values({
+    const [inserted] = await transaction.insert(foodEntries).values({
       clientId: input.clientId,
       diaryDayId: day.id,
       userId: ownerId,
       mealType: input.mealType,
       ...values,
+      assistantConnectionId: actor?.connectionId ?? null,
       consumedAt: new Date(input.consumedAt),
       updatedAt: new Date(),
-    });
+    }).returning();
     await persistSummary(
       transaction,
       ownerId,
       localDate,
       day.goalSnapshot as DiaryGoalSnapshot,
     );
+    await actor?.record(transaction, {
+      before: null,
+      after: entrySnapshot(inserted!),
+    });
     return loadDiary(transaction, ownerId, localDate);
   });
 }
@@ -464,6 +659,7 @@ async function replaceEntry(
   entryId: string,
   input: EntryPlacement,
   buildValues: BuildEntryValues,
+  actor?: EntryActor,
 ): Promise<DiaryDayDto | null> {
   const ownerId = authenticatedUserIdSchema.parse(userId);
   const id = z.string().uuid().parse(entryId);
@@ -485,16 +681,18 @@ async function replaceEntry(
         ? sourceDay
         : await ensureDiaryDay(transaction, ownerId, nextLocalDate);
     const values = await buildValues(transaction, existing.entry);
-    await transaction
+    const [updated] = await transaction
       .update(foodEntries)
       .set({
         diaryDayId: targetDay.id,
         mealType: input.mealType,
         ...values,
+        ...(actor ? { assistantConnectionId: actor.connectionId } : {}),
         consumedAt: new Date(input.consumedAt),
         updatedAt: new Date(),
       })
-      .where(and(eq(foodEntries.id, id), eq(foodEntries.userId, ownerId)));
+      .where(and(eq(foodEntries.id, id), eq(foodEntries.userId, ownerId)))
+      .returning();
 
     await persistSummary(
       transaction,
@@ -510,6 +708,10 @@ async function replaceEntry(
         targetDay.goalSnapshot as DiaryGoalSnapshot,
       );
     }
+    await actor?.record(transaction, {
+      before: entrySnapshot(existing.entry),
+      after: entrySnapshot(updated!),
+    });
     return loadDiary(transaction, ownerId, nextLocalDate);
   });
 }
@@ -903,9 +1105,16 @@ async function loadDiary(
   localDate: string,
 ): Promise<DiaryDayDto> {
   const rows = await transaction
-    .select({ entry: foodEntries })
+    .select({
+      entry: foodEntries,
+      assistantName: assistantConnections.clientName,
+    })
     .from(foodEntries)
     .innerJoin(diaryDays, eq(diaryDays.id, foodEntries.diaryDayId))
+    .leftJoin(
+      assistantConnections,
+      eq(assistantConnections.id, foodEntries.assistantConnectionId),
+    )
     .where(and(eq(foodEntries.userId, userId), eq(diaryDays.localDate, localDate)))
     .orderBy(asc(foodEntries.consumedAt), asc(foodEntries.createdAt), asc(foodEntries.id));
   const [day] = await transaction
@@ -929,7 +1138,7 @@ async function loadDiary(
 
   return {
     localDate,
-    entries: rows.map(({ entry }) => entryDto(entry)),
+    entries: rows.map(({ entry, assistantName }) => entryDto(entry, assistantName)),
     summary: {
       calorieTotal: summary?.calorieTotal ?? "0.000000",
       nutrientTotals: (summary?.nutrientTotals as NutrientValues | undefined) ?? {},
@@ -938,7 +1147,7 @@ async function loadDiary(
   };
 }
 
-function entryDto(entry: StoredEntry): DiaryEntryDto {
+function entryDto(entry: StoredEntry, assistantName: string | null): DiaryEntryDto {
   const common = {
     id: entry.id,
     clientId: entry.clientId,
@@ -955,6 +1164,10 @@ function entryDto(entry: StoredEntry): DiaryEntryDto {
     consumedAt: entry.consumedAt.toISOString(),
     createdAt: entry.createdAt.toISOString(),
     updatedAt: entry.updatedAt.toISOString(),
+    assistant:
+      entry.assistantConnectionId && assistantName !== null
+        ? { connectionId: entry.assistantConnectionId, name: assistantName }
+        : null,
   };
   // The table's shape check allows these four kinds only.
   if (entry.entryKind === "recipe" || entry.entryKind === "pot") {
@@ -991,6 +1204,70 @@ function entryDto(entry: StoredEntry): DiaryEntryDto {
 }
 
 export type DiaryRepository = ReturnType<typeof createDiaryRepository>;
+
+function entrySnapshot(entry: StoredEntry): EntrySnapshot {
+  return {
+    ...entry,
+    consumedAt: entry.consumedAt.toISOString(),
+    createdAt: entry.createdAt.toISOString(),
+    updatedAt: entry.updatedAt.toISOString(),
+  };
+}
+
+function storedEntryFromSnapshot(snapshot: EntrySnapshot): StoredEntry {
+  return {
+    ...snapshot,
+    consumedAt: new Date(snapshot.consumedAt),
+    createdAt: new Date(snapshot.createdAt),
+    updatedAt: new Date(snapshot.updatedAt),
+  };
+}
+
+/**
+ * A snapshot can name a food, recipe, pot or meal photo deleted since. Their
+ * foreign keys set the entry's column to null on delete, so the restored entry
+ * does too.
+ */
+async function withLiveReferences(
+  transaction: DiaryTransaction,
+  row: StoredEntry,
+): Promise<StoredEntry> {
+  const exists = async (
+    table: typeof foods | typeof recipes | typeof pots | typeof mealPhotos,
+    id: string | null,
+  ) => {
+    if (!id) return null;
+    const found = await transaction.execute(sql`select 1 from ${table} where ${table.id} = ${id}`);
+    return found.rows.length > 0 ? id : null;
+  };
+  return {
+    ...row,
+    foodId: await exists(foods, row.foodId),
+    recipeId: await exists(recipes, row.recipeId ?? null),
+    potId: await exists(pots, row.potId ?? null),
+    mealPhotoId: await exists(mealPhotos, row.mealPhotoId ?? null),
+  };
+}
+
+/** Locks the pot and says whether `grams` still fit, leaving out the entry being put back. */
+async function potHasRoom(
+  transaction: DiaryTransaction,
+  potId: string,
+  grams: string,
+  exceptEntryId: string,
+): Promise<boolean> {
+  const result = await transaction.execute<{ cooked_grams: string }>(
+    sql`select ${pots.cookedGrams}::text as cooked_grams from ${pots} where ${pots.id} = ${potId} for update`,
+  );
+  const pot = result.rows[0];
+  if (!pot) return true;
+  const left = new Decimal(pot.cooked_grams).minus(await potTakenGrams(transaction, potId, exceptEntryId));
+  return new Decimal(grams).lte(left);
+}
+
+function isRollback(error: unknown): boolean {
+  return error instanceof TransactionRollbackError;
+}
 
 function normalizeInputQuantity(value: string): string {
   try {

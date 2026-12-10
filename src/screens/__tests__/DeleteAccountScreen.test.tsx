@@ -58,6 +58,9 @@ beforeEach(() => {
 it("says what goes, that it cannot be undone, and suggests an export first", () => {
   renderScreen();
   expect(screen.getByText("Every diary day and every food you logged")).toBeTruthy();
+  expect(screen.getByText("Your weigh-ins and weekly check-ins")).toBeTruthy();
+  expect(screen.getByText("Recipes and pots you made, and your place in a kitchen")).toBeTruthy();
+  expect(screen.getByText("Assistants you connected, and what they did. Their access stops at once")).toBeTruthy();
   expect(screen.getByText("Your meal photos and AI settings, with your key")).toBeTruthy();
   expect(screen.getByText("It happens right away and cannot be undone.")).toBeTruthy();
   expect(screen.getByText("Want a copy first? Export your data as one JSON file.")).toBeTruthy();

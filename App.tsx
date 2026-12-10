@@ -10,9 +10,11 @@ import { PropsWithChildren, useMemo } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { currentApprovalRequestId } from "@/auth/approvalLink";
 import { AuthGate } from "@/auth/AuthGate";
 import { colors } from "@/config/theme";
 import { AppNavigator } from "@/navigation/AppNavigator";
+import { ApproveAccessScreen } from "@/screens/ApproveAccessScreen";
 import { captureInviteFromUrl } from "@/services/inviteLink";
 import { useAppStore } from "@/store/useAppStore";
 import { useOfflineStore } from "@/store/useOfflineStore";
@@ -36,6 +38,7 @@ const navigationTheme: Theme = {
 
 export default function App() {
   const queryClient = useMemo(() => new QueryClient(), []);
+  const approvalRequestId = useMemo(currentApprovalRequestId, []);
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -45,7 +48,7 @@ export default function App() {
           <FontGate>
             <AppReadyGate>
               <AuthGate>
-                <AppNavigator />
+                {approvalRequestId ? <ApproveAccessScreen requestId={approvalRequestId} /> : <AppNavigator />}
               </AuthGate>
             </AppReadyGate>
           </FontGate>

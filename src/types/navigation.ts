@@ -91,6 +91,9 @@ export type RootStackParamList = {
   /** Log a weight. With a logged weigh-in's values it edits that one. */
   WeighIn: { id: string; localDate: string; weightKg: number } | undefined;
   CheckIn: undefined;
+  /** Assistants over MCP (M3) and what they did (M5). */
+  Assistants: undefined;
+  AssistantActivity: undefined;
   FoodSources: undefined;
   DeleteAccount: undefined;
 };

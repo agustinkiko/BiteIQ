@@ -15,6 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { mealPhotos } from "./ai.js";
+import { assistantConnections } from "./assistants.js";
 import { user } from "./auth.js";
 import { foods } from "./foods.js";
 import { pots, recipes } from "./household.js";
@@ -82,6 +83,11 @@ export const foodEntries = pgTable(
       onDelete: "set null",
     }),
     consumedAt: utcTimestamp("consumed_at").notNull(),
+    /** The assistant that made or last changed this entry, if one did. */
+    assistantConnectionId: uuid("assistant_connection_id").references(
+      () => assistantConnections.id,
+      { onDelete: "set null" },
+    ),
     createdAt: utcTimestamp("created_at").defaultNow().notNull(),
     updatedAt: utcTimestamp("updated_at").defaultNow().notNull(),
   },

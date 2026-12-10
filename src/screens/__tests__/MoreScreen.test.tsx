@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 import { authClient } from "@/auth/authClient";
 import { defaultGoal, defaultUser } from "@/config/defaults";
 import { accountRepository } from "@/repositories/accountRepository";
+import { assistantsRepository } from "@/repositories/assistantsRepository";
 import { householdRepository } from "@/repositories/householdRepository";
 import { profileRepository } from "@/repositories/profileRepository";
 import { MoreScreen } from "@/screens/MoreScreen";
@@ -14,6 +15,7 @@ import { useOfflineStore } from "@/store/useOfflineStore";
 jest.mock("@/auth/authClient", () => ({ authClient: { signOut: jest.fn(), useSession: () => ({ data: { user: { id: "more-screen-user" } } }) } }));
 jest.mock("@/repositories/householdRepository", () => ({ ...jest.requireActual("@/repositories/householdRepository"), householdRepository: { get: jest.fn() } }));
 jest.mock("@/repositories/profileRepository", () => ({ profileRepository: { get: jest.fn() } }));
+jest.mock("@/repositories/assistantsRepository", () => ({ assistantsRepository: { overview: jest.fn() } }));
 jest.mock("@/repositories/accountRepository", () => ({
   ...jest.requireActual("@/repositories/accountRepository"),
   accountRepository: { foodSources: jest.fn(), exportData: jest.fn() }
@@ -33,9 +35,22 @@ function renderMore() {
   return client;
 }
 
+it("shows the Assistants row with who is connected, and opens Assistants", async () => {
+  jest.mocked(assistantsRepository.overview).mockResolvedValue({
+    mcpUrl: "https://x.test/api/mcp",
+    allowedScopes: ["diary:read"],
+    connections: [{ id: "c1", name: "Claude", scopes: ["diary:read"], lastUsedAt: null, createdAt: "2026-11-24T04:00:00.000Z" }]
+  });
+  renderMore();
+  expect(await screen.findByText("Claude connected")).toBeTruthy();
+  fireEvent.press(screen.getByText("Assistants"));
+  expect(navigate).toHaveBeenCalledWith("Assistants");
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(profileRepository.get).mockResolvedValue(null);
+  jest.mocked(assistantsRepository.overview).mockResolvedValue({ mcpUrl: "https://x.test/api/mcp", allowedScopes: [], connections: [] });
   jest.mocked(accountRepository.foodSources).mockResolvedValue([usda]);
   jest.mocked(householdRepository.get).mockResolvedValue(null);
   useAppStore.setState({
@@ -102,12 +117,23 @@ it("shows calories alone when no pace is stored", () => {
   expect(screen.getByText("1,731 kcal")).toBeTruthy();
 });
 
+it("orders the rows as on C5, with Assistants before Food sources", async () => {
+  renderMore();
+  await screen.findByText("Connect an AI assistant");
+  const titles = ["Household", "Goals", "AI for photos", "Nutrition", "Assistants", "Food sources"];
+  const seen: string[] = screen.UNSAFE_root
+    .findAll((node: { props: { children?: unknown } }) => typeof node.props.children === "string" && titles.includes(node.props.children))
+    .map((node: { props: { children?: unknown } }) => String(node.props.children));
+  const order = seen.filter((title, index) => seen.indexOf(title) === index);
+  expect(order).toEqual(titles);
+});
+
 it("lists the rows in the board's order", async () => {
   jest.mocked(profileRepository.get).mockResolvedValue({ measurementSystem: "metric" } as never);
   renderMore();
   await screen.findByText("Metric");
-  const titles = screen.getAllByText(/^(Household|Goals|Nutrition|Food sources|Units|Export my data|Delete account)$/);
-  expect(titles.map((node) => node.props.children)).toEqual(["Household", "Goals", "Nutrition", "Food sources", "Units", "Export my data", "Delete account"]);
+  const titles = screen.getAllByText(/^(Household|Goals|Nutrition|Assistants|Food sources|Units|Export my data|Delete account)$/);
+  expect(titles.map((node) => node.props.children)).toEqual(["Household", "Goals", "Nutrition", "Assistants", "Food sources", "Units", "Export my data", "Delete account"]);
 });
 
 it("shows the food database this server searches and opens its screen", async () => {

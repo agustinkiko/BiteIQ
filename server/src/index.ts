@@ -55,6 +55,7 @@ export async function startServer(
       auth,
       db,
       clientOrigins: config.clientOrigins,
+      appUrl: config.appUrl,
       googleSignIn: config.google !== undefined,
       nutritionProviders,
       ai: { secret: config.authSecret },

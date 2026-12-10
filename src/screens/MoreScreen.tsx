@@ -11,12 +11,14 @@ import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { DEVELOPMENT_PREVIEW, featureFlags } from "@/config/features";
 import { colors, radius, spacing } from "@/config/theme";
+import { assistantsRepository, AssistantsOverview } from "@/repositories/assistantsRepository";
 import { EXPORT_FAILED_MESSAGE, EXPORT_SAVED_MESSAGE, ExportState, useExportData } from "@/hooks/useExportData";
 import { useHousehold } from "@/hooks/useHousehold";
 import { useAiSettings } from "@/hooks/usePhotoLogging";
 import { FoodSource, accountRepository } from "@/repositories/accountRepository";
 import { AiSettings } from "@/repositories/aiRepository";
 import { profileRepository } from "@/repositories/profileRepository";
+import { assistantsQueryKey } from "@/screens/AssistantsScreen";
 import { todayKey } from "@/services/dates";
 import { canSaveFiles } from "@/services/download";
 import { poundsFromKilograms } from "@/services/goalPresentation";
@@ -44,6 +46,11 @@ export function MoreScreen({ navigation }: { navigation: any }) {
   const profileQuery = useQuery({
     queryKey: ["profile", serverStateUserId],
     queryFn: profileRepository.get,
+    enabled: Boolean(serverStateUserId)
+  });
+  const assistantsQuery = useQuery({
+    queryKey: assistantsQueryKey(serverStateUserId),
+    queryFn: assistantsRepository.overview,
     enabled: Boolean(serverStateUserId)
   });
   const sourcesQuery = useQuery({
@@ -74,6 +81,7 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       detail: "Daily nutrients, macro split, and 7-day calories",
       onPress: () => navigation.navigate("Nutrition", { date: selectedDate || todayKey() })
     },
+    { icon: "sparkles-outline", title: "Assistants", detail: assistantsSummary(assistantsQuery.data), onPress: () => navigation.navigate("Assistants") },
     {
       icon: "shield-checkmark-outline",
       title: "Food sources",
@@ -149,6 +157,14 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       </View>
     </Screen>
   );
+}
+
+/** "Claude connected", or what to do when nothing is. */
+function assistantsSummary(overview: AssistantsOverview | undefined): string {
+  const names = overview?.connections.map((connection) => connection.name) ?? [];
+  if (names.length === 0) return "Connect an AI assistant";
+  if (names.length === 1) return `${names[0]} connected`;
+  return `${names.length} assistants connected`;
 }
 
 /** "Off", "OpenRouter, with your own key", or what is missing. */

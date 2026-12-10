@@ -460,6 +460,7 @@ function mapDiaryEntry(entry: DiaryEntry): Meal {
     capturedWith: captureMode(entry),
     capturedAt: entry.consumedAt,
     ...(entry.photoId ? { photoId: entry.photoId } : {}),
+    ...(entry.assistant ? { byAssistant: entry.assistant.name } : {}),
     entries: [
       {
         id: entry.id,

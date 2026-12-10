@@ -131,6 +131,15 @@ it("shows each logged meal with its calories and food names", () => {
   expect(navigation.navigate).toHaveBeenCalledWith("FoodSearch", { mealType: "dinner", date: todayKey() });
 });
 
+it("marks a meal that has an entry an assistant made", () => {
+  setDay([
+    { ...meal("lunch", [{ name: "Chicken thigh", calories: 248 }]), byAssistant: "Claude" },
+    meal("dinner", [{ name: "Chicken adobo", calories: 1200 }])
+  ]);
+  renderHome();
+  expect(screen.getAllByLabelText("By assistant, Claude")).toHaveLength(1);
+});
+
 it("shows eaten, target and the three macros inside the hero card", () => {
   setDay([meal("breakfast", [{ name: "Oats", calories: 860 }])], { proteinGrams: 62.4 });
   renderHome();

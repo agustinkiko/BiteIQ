@@ -276,6 +276,7 @@ describe("server composition", () => {
         db,
         auth,
         clientOrigins: config.clientOrigins,
+        appUrl: config.appUrl,
         googleSignIn: false,
         nutritionProviders,
         ai: { secret: config.authSecret },

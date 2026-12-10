@@ -67,6 +67,7 @@ describe("AI for photos, photo reading and barcode routes", () => {
       logger: { level: "info", stream },
       nutritionProviders: createNutritionRegistry({ nodeEnv: "test", openFoodFactsUrl: `${fake.url}/off` }),
       ai: { secret: SECRET, ...ai },
+      appUrl: "https://openbowl.example.test",
     });
     await built.ready();
     return {

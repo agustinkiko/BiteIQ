@@ -67,7 +67,7 @@ the app has a screen for this job, but in the old layout.
 | C2 | Diary | Built | 3, 5 |
 | C3 | Nutrition | Built | 3 |
 | C4 | Goals | Built | 3 |
-| C5 | Me | Built (all rows but Assistants, see below) | 3, 5, 7, 8 |
+| C5 | Me | Built (all rows, see below) | 3, 5, 7, 8, 9 |
 | E1 | First day | Built | 3, 4 |
 | E2 | No match | Built | 4, 5 |
 | E3 | Offline | Built (see below) | 4, 5 |
@@ -91,9 +91,9 @@ the app has a screen for this job, but in the old layout.
 | P10 | Barcode and label | Built (see below) | 8 |
 | M1 | Where your diary lives | Missing | 10 |
 | M2 | AI for photos | Built (see below) | 8 |
-| M3 | Connect an assistant | Preview only | 9 |
-| M4 | Approve access | Missing | 9 |
-| M5 | Assistant activity | Missing | 9 |
+| M3 | Connect an assistant | Built | 9 |
+| M4 | Approve access | Built | 9 |
+| M5 | Assistant activity | Built (no "You asked" card, see below) | 9 |
 
 ## Where the app differs from Penpot, and why
 
@@ -168,9 +168,9 @@ the app has a screen for this job, but in the old layout.
   check-in saves its target as their own number, so that switch shows on
   after one. Goal type and pace can be changed here, and goal weight stays.
   The Weekly check-in row sits under the macros.
-- **Me (C5).** Household, Goals, AI for photos, Nutrition, Food sources
-  and Units are in the first card. Export my data and Delete account are
-  in the second. Assistants needs phase 9. Penpot has no Nutrition row.
+- **Me (C5).** Household, Goals, AI for photos, Nutrition, Assistants,
+  Food sources and Units are in the first card. Export my data and Delete
+  account are in the second. Penpot has no Nutrition row.
 - **Household (H1).** Any member can make an invite link. Only the owner
   sees remove buttons. Kitchen rename and pot delete are not built.
 - **Food sources (C5).** The row reads like the board, "USDA + shared
@@ -184,7 +184,9 @@ the app has a screen for this job, but in the old layout.
   on the web", because it cannot save files yet. There is no import yet.
   The file has AI for photos settings without the key, usual portions,
   and each meal photo's reading and thumbnail. Full-size photos are left
-  out to keep the file small.
+  out to keep the file small. For assistants it has the M3 maximum, each
+  connection's name, scopes and dates, and the M5 activity log. OAuth
+  clients, sign-in requests and tokens are never in it.
 - **Delete account (C5).** Penpot says "Everything gone within 30 days"
   and Flow 8 shows a "Scheduled" step. The app deletes everything right
   away, so the row says so and there is no scheduled step. The confirm
@@ -192,7 +194,8 @@ the app has a screen for this job, but in the old layout.
   undone, offers an export, and asks for DELETE or the account's email.
   A kitchen owner's kitchen passes to the member who joined first. Their
   recipes and pots are deleted. Others keep their diary entries and their
-  own pots, without the link to the deleted recipe or pot.
+  own pots, without the link to the deleted recipe or pot. Every
+  assistant token of the person stops working at once.
 - **Today with Snap (P1, P6).** The Snap card shows when AI for photos
   is set up and the meal for this time of day is empty. A meal logged
   from a photo shows its thumbnail and "Photo · you checked it", but no
@@ -220,6 +223,28 @@ the app has a screen for this job, but in the old layout.
   into a new food.
 - **AI for photos (M2).** "Included with hosted" shows "Later" and cannot
   be picked. The Test button reads a bundled sample photo.
+- **Assistants (M3).** The MCP address ends in `/api/mcp`, not `/mcp`.
+  The copy button shows only where the browser can copy, and says
+  "Copied" after a tap. "Change my goals" covers the daily calorie target
+  only, so its note says that. Penpot says "Calorie and macro targets".
+  "Read my weight" lets an assistant read weigh-ins and the trend. Turning
+  a switch off takes that access away from every connected assistant at
+  once.
+- **Approve access (M4).** Below "You stay in charge" the page also says
+  that locked rows are off in Me, Assistants, and names the site the
+  person goes back to. Approve stays off while no box is ticked. If the
+  person is not signed in, they sign in first and come back to the same
+  request.
+- **Assistant activity (M5).** There is no "You asked Claude" card. An
+  MCP client does not send the person's words to the server, so the app
+  has nothing true to show there. An undone row is struck through and
+  says "Undone". **Allow** asks the person to turn the switch on in M3
+  first when that access is off there.
+- **By assistant mark.** Penpot has no board for it. Diary and Today show
+  a "By assistant" chip on entries an assistant added or changed. The
+  chip stays if the person edits the entry afterwards.
+- **Undo on M5.** Undo of a pot share needs the grams to still be in the
+  pot. When someone else took them, Undo says so and changes nothing.
 - **Sign in (C1).** No "Forgot password?", "New here? Create an account"
   or "Change server" yet. They need phase 10.
 

@@ -23,7 +23,8 @@ let queue = Promise.resolve();
 
 http
   .createServer((req, res) => {
-    if (req.url.startsWith("/api/")) {
+    // The OAuth discovery documents for MCP clients are served by the API too.
+    if (req.url.startsWith("/api/") || req.url.startsWith("/.well-known/oauth-")) {
       const chunks = [];
       req.on("data", (chunk) => chunks.push(chunk));
       req.on("end", () => {

@@ -41,6 +41,18 @@ export function EstimateBadge() {
   );
 }
 
+/** Marks an entry an assistant made or changed over MCP. */
+export function AssistantBadge({ name }: { name: string }) {
+  return (
+    <View style={[styles.badge, styles.assistant]} accessibilityLabel={`By assistant, ${name}`}>
+      <Ionicons name="sparkles" size={11} color={colors.primaryDeep} />
+      <AppText variant="tiny" weight="700" color={colors.primaryDeep}>
+        By assistant
+      </AppText>
+    </View>
+  );
+}
+
 /** "Shared pot" or "Shared recipe": food that came from the kitchen. */
 export function KitchenBadge({ label }: { label: string }) {
   return (
@@ -65,5 +77,6 @@ const styles = StyleSheet.create({
   },
   verified: { backgroundColor: colors.successSoft },
   plain: { backgroundColor: colors.surfaceRaised },
-  kitchen: { backgroundColor: colors.primarySoft }
+  kitchen: { backgroundColor: colors.primarySoft },
+  assistant: { backgroundColor: colors.primarySoft }
 });

@@ -14,7 +14,7 @@ import { PressableScale, Reveal } from "@/components/motion";
 import { ProgressBar } from "@/components/ProgressBar";
 import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
-import { KitchenBadge } from "@/components/SourceBadge";
+import { AssistantBadge, KitchenBadge } from "@/components/SourceBadge";
 import { waterServingMl } from "@/config/defaults";
 import { featureFlags } from "@/config/features";
 import { colors, dataColors, elevation, gradients, radius, spacing } from "@/config/theme";
@@ -446,6 +446,7 @@ function MealCard({
   const waiting = meals.some((meal) => meal.pendingSync);
   const fromPot = meals.some((meal) => meal.capturedWith === "pot");
   const photoId = meals.find((meal) => meal.photoId)?.photoId;
+  const assistant = meals.find((meal) => meal.byAssistant)?.byAssistant;
   return (
     <PressableScale accessibilityRole="button" accessibilityLabel={`${label}, add food`} onPress={onPress} pressedScale={0.98}>
       <Card style={styles.mealCard}>
@@ -462,6 +463,7 @@ function MealCard({
               <AppText variant="tiny" weight="700" color={colors.successDeep}>Photo · you checked it</AppText>
             </View>
           ) : null}
+          {assistant ? <AssistantBadge name={assistant} /> : null}
         </View>
         {entries.length ? (
           <View style={styles.mealEnd}>
