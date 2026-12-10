@@ -5,8 +5,10 @@ import { requireUser } from "../../auth/guard.js";
 import type { AuthenticatedUser } from "../../auth/types.js";
 import type { BiteIqDatabase } from "../../db/client.js";
 import { ApiError, ErrorCode } from "../../errors.js";
+import { localDateAt } from "../weight/dates.js";
 import { calculateGoal } from "./calculator.js";
 import {
+  adaptiveTargetSchema,
   goalInputSchema,
   goalPutSchema,
   profileInputSchema,
@@ -95,8 +97,9 @@ export const goalsRoutes: FastifyPluginAsync<GoalsRoutesOptions> = async (
     const { confirmedWarnings, ...unvalidatedInput } = parsed;
     const input = parse(goalInputSchema, unvalidatedInput);
     const profile = await requireProfile(repository, user.id);
+    const savedAt = now();
     const calculated = calculateForRoute(
-      calculationInput(profile, input, now()),
+      calculationInput(profile, input, savedAt),
     );
     try {
       assertWarningsConfirmed(calculated.warnings, confirmedWarnings);
@@ -112,7 +115,18 @@ export const goalsRoutes: FastifyPluginAsync<GoalsRoutesOptions> = async (
       input,
       calculated,
       profile.dateOfBirth,
+      localDateAt(savedAt, profile.timezone),
     );
+    return { goal };
+  });
+
+  app.put("/api/goals/adaptive", async (request) => {
+    const user = await getUser(request);
+    const { enabled } = parse(adaptiveTargetSchema, request.body);
+    const goal = await repository.setAdaptiveTarget(user.id, enabled);
+    if (!goal) {
+      throw new ApiError(400, ErrorCode.INVALID_INPUT, "Set a goal first.");
+    }
     return { goal };
   });
 };
@@ -210,7 +224,7 @@ async function requireProfile(
   return profile;
 }
 
-function calculationInput(
+export function calculationInput(
   profile: Awaited<ReturnType<ReturnType<typeof createGoalsRepository>["getProfile"]>> & {},
   input: ReturnType<typeof goalInputSchema.parse>,
   calculationDate: Date,
@@ -246,7 +260,7 @@ function parseBiologicalSex(value: string): "male" | "female" | "unspecified" {
   return "unspecified";
 }
 
-function storedGoalAsInput(
+export function storedGoalAsInput(
   goal: NonNullable<Awaited<ReturnType<GoalsRepository["getGoal"]>>>,
 ) {
   const audit = goal.equationInputs as {

@@ -62,23 +62,23 @@ the app has a screen for this job, but in the old layout.
 | F1.6 | Activity | Built | 2 |
 | F1.6b | Steep pace check | Built | 2 |
 | F1.7 | Your target | Built | 2 |
-| F1.8 | Household | Missing | 5 |
-| C1 | Sign in | Built | 3, 10 |
-| C2 | Diary | Built | 3 |
+| F1.8 | Household | Built | 5 |
+| C1 | Sign in | Built (email and password, plus Google) | 3, 10 |
+| C2 | Diary | Built | 3, 5 |
 | C3 | Nutrition | Built | 3 |
 | C4 | Goals | Built | 3 |
-| C5 | Me | Built (3 of the rows, see below) | 3 |
+| C5 | Me | Built (5 of the rows, see below) | 3, 5 |
 | E1 | First day | Built | 3, 4 |
-| E2 | No match | Built (quick add only, see below) | 4 |
-| E3 | Offline | Built | 4 |
+| E2 | No match | Built | 4, 5 |
+| E3 | Offline | Built (see below) | 4, 5 |
 | E4 | Food search is down | Built | 4 |
-| B3 | Add to meal, usual foods | Built (Quick add chip only, see below) | 4 |
+| B3 | Add to meal, usual foods | Built (no Barcode chip, see below) | 4, 5 |
 | B4 | Confirm portion, cooking fat | Built | 4 |
-| B5 | Weekly check-in | Missing | 6 |
-| H1 | Household | Missing | 5 |
-| H2 | Cook a shared pot | Missing | 5 |
-| H3 | Today, your share is waiting | Missing | 5 |
-| H4 | Log your share | Missing | 5 |
+| B5 | Weekly check-in | Built | 6 |
+| H1 | Household | Built | 5 |
+| H2 | Cook a shared pot | Built | 5 |
+| H3 | Today, your share is waiting | Built | 3, 5 |
+| H4 | Log your share | Built | 5 |
 | P1 | Today with Snap | Missing | 8 |
 | P2 | Camera | Preview only | 8 |
 | P3 | Reading your plate | Missing | 8 |
@@ -97,44 +97,79 @@ the app has a screen for this job, but in the old layout.
 
 ## Where the app differs from Penpot, and why
 
-- **Onboarding has 4 steps, not 5.** Step 5 is Household (F1.8), which
-  needs the household server work in phase 5.
-- **Tab bar.** The app shows Today, Diary, a center **Log** button and
-  Me. Snap replaces **Log** in phase 8, when the server can read photos.
-  Progress appears in phase 6, when the server stores weigh-ins.
-- **F1.7 note.** Penpot says the app "learns your real burn each Monday".
-  That needs the weekly check-in (phase 6), so until then the note says
-  the target is a starting point.
-- **Today (E1, B2, E3).** The shared pot card on H3 and the people in
-  the top-right corner wait for phase 5. Today always shows today. Other
-  days are on Diary. "Repeat Monday's" shows on an empty meal when an
-  earlier day has that meal. It names yesterday, a weekday in the last
-  week, or a date. The E3 note about shared pots waits for phase 5.
-- **Add to meal (B3).** Only the **Quick add** chip shows. **Barcode**
-  needs phase 8 and **Recipes** needs phase 5. The search field has no
-  microphone. A food is "usual" for a meal after you log it in that meal
-  on 2 days.
+- **Onboarding step 5 (F1.8).** "Join <name>'s kitchen" shows only when
+  the person opened an invite link before signing in. A used or expired
+  link says so and offers the other two choices. The goal is saved on
+  step 4, so step 5 has no Back.
+- **Tab bar.** The app shows Today, Diary, a center **Log** button,
+  Progress and Me. Snap replaces **Log** in phase 8, when the server can
+  read photos.
+- **Progress tab.** Penpot has no board for it. It shows the trend weight
+  with the B5 chart, **Log weight**, the real burn (or what it still
+  needs) and the last 10 weigh-ins. Tap a weigh-in to edit or delete it.
+  Penpot has no board for the weigh-in form either.
+- **Weekly check-in (B5).** It opens from Today, Progress and Goals, so it
+  has a back arrow and no tab bar. "Week of" names the Monday that starts
+  this week. Without enough data it says what is missing ("Log your
+  weight again on or after Mon, Dec 21") and offers **Log weight** and
+  **Keep**. After an answer it shows the new target and the next Monday.
+  When the suggestion equals the target, only **Keep** shows.
+- **Today (E1, B2, E3).** Today always shows today. Other days are on
+  Diary. "Repeat Monday's" shows on an empty meal when an earlier day has
+  that meal. It names yesterday, a weekday in the last week, or a date.
+  The kitchen's people show in the top-right corner. The H3 pot card
+  shows for a pot someone else cooked in the last 48 hours that still has
+  food left, until you take a share or tap "Not tonight". "Add my 300 g"
+  adds to the meal for the time of day. E3 says "Shared pots update when
+  you reconnect" but not "so Mia may not see your 300 g yet": a pot share
+  is never saved on the phone, because the pot could run out meanwhile.
+  Offline, "Add my 300 g" says the share needs a connection.
+- **Today check-in card.** Penpot has no board for it. A small card under
+  the shared pot cards shows while this week's check-in waits for an
+  answer and Adaptive is on.
+- **Add to meal (B3).** The **Quick add** and **Recipes** chips show.
+  **Barcode** needs phase 8. The search field has no microphone. A food
+  is "usual" for a meal after you log it in that meal on 2 days. Recipes
+  do not show in the usual list yet; they show when the search matches
+  their name.
+- **Recipes (Flow 5).** Penpot has no recipe boards, so the recipe screens
+  follow the flow map in the Shared Table style: name, ingredients from
+  the food database, servings and weight, then saved and shared. The
+  total weight starts at the raw weight of the ingredients. A recipe
+  cannot be edited yet. A portion is logged in servings or grams.
+- **Shared pots (H2, H4, Flow 4).** H2 lists the recipe's ingredients and
+  asks for the cooked weight. H4 adds a "Same as <name>'s" chip only when
+  someone else has taken a share. Editing or deleting a share gives the
+  grams back to the pot. A copied share is a plain copy that takes
+  nothing from the pot.
 - **Portion (B4).** The unit chips come from the food's serving sizes, so
   "oz" shows only for a food that has it. The chips sit under the amount.
   A cooking fat is saved as its own diary entry, so you can edit or delete
   it alone. The screen lists 6 nutrients. Penpot shows a note about 18.
-- **No match (E2).** There is no "Create it as a recipe" until phase 5.
+- **No match (E2).** "Create it as a recipe" opens a new recipe with the
+  searched name.
 - **Quick add.** Penpot has no board for the quick add form. The app
   asks for calories, an optional name and optional macros. The diary
   marks the entry "Estimate".
 - **Diary (C2).** The copy button copies a whole day after you confirm.
   A past day copies to today. On today, it copies the day before. Penpot
-  has no board for the confirm step. The "Shared pot" badge waits for
-  phase 5.
+  has no board for the confirm step. Pot shares show a "Shared pot" badge
+  and recipe portions a "Recipe" badge. Both open an editor in grams.
 - **Nutrition (C3).** A nutrient no food reported shows "Not reported" and
   no total. The 7-day chart from the old screen stays below the board's
   content.
-- **Goals (C4).** There is no "Adaptive" switch or weekly check-in row:
-  both need phase 6. In their place, "Set my own number" lets people type
-  a target. Goal type and pace can be changed here, and goal weight stays.
-- **Me (C5).** Only Goals, Nutrition and Units are shown. Household and
-  Food sources need phase 5. Export and Delete need phase 7. AI for photos
-  needs phase 8. Assistants needs phase 9. Penpot has no Nutrition row.
+- **Goals (C4).** The "Adaptive" switch saves at once. "Set my own
+  number" sits under it and lets people type a target. An accepted
+  check-in saves its target as their own number, so that switch shows on
+  after one. Goal type and pace can be changed here, and goal weight stays.
+  The Weekly check-in row sits under the macros.
+- **Me (C5).** Household, Goals, Nutrition, Food sources and Units are
+  shown. Food sources reads "USDA + shared recipes" in a kitchen and
+  "USDA + your recipes" outside one, and does not open. Export and Delete
+  need phase 7. AI for photos needs phase 8. Assistants needs phase 9.
+  Penpot has no Nutrition row.
+- **Household (H1).** Any member can make an invite link. Only the owner
+  sees remove buttons. Kitchen rename and pot delete are not built.
 - **Welcome (F1.1).** Penpot lists "Log your share of a shared pot" and
   "Targets that learn your real burn". Those need phases 5 and 6, so the
   list names what works today. On a closed server, Welcome says the

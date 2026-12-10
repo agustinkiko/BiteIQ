@@ -1,6 +1,6 @@
 export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
 
-export type CaptureMode = "photo" | "barcode" | "label" | "text" | "voice" | "search" | "quick";
+export type CaptureMode = "photo" | "barcode" | "label" | "text" | "voice" | "search" | "quick" | "recipe" | "pot";
 
 export type ProvenanceSource =
   | "ai_vision"
@@ -156,6 +156,8 @@ export type StoredGoal = {
   fatTargetG: string;
   targetMode: GoalTargetMode;
   isManualCalorieTarget: boolean;
+  /** On: each Monday's check-in suggests a new target. Off: the target stays as set. */
+  adaptiveTarget?: boolean;
   warnings?: GoalWarning[];
   createdAt?: string;
   updatedAt?: string;
@@ -290,6 +292,10 @@ export type FoodItem = {
   grams?: number;
   sourceFoodId?: string;
   servingId?: string;
+  /** A recipe portion or pot share points at its recipe, while the recipe exists. */
+  recipeId?: string;
+  /** A pot share points at its pot. A copied share has none. */
+  potId?: string;
   /** Totals for `quantity` servings, not per serving. */
   nutrition: NutritionEstimate;
   confidence: number;
@@ -361,13 +367,6 @@ export type DailyLog = {
   exercises: ExerciseEntry[];
   steps?: number;
   notes?: string;
-};
-
-export type WeightEntry = {
-  id: string;
-  date: string;
-  weightKg: number;
-  createdAt: string;
 };
 
 export type RecentFood = {

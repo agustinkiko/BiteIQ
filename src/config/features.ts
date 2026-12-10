@@ -11,7 +11,6 @@ export type DeferredFeature =
   | "planning"
   | "water"
   | "exercise"
-  | "weightProgress"
   | "aiProviderConfig"
   | "weeklyAnalytics"
   | "localFoodHistory";
@@ -34,7 +33,6 @@ const deferredFeatures: DeferredFeature[] = [
   "planning",
   "water",
   "exercise",
-  "weightProgress",
   "aiProviderConfig",
   "weeklyAnalytics",
   "localFoodHistory"

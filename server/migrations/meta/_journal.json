@@ -31,7 +31,21 @@
       "breakpoints": true
     },
     {
-      "idx": 9,
+      "idx": 4,
+      "version": "7",
+      "when": 1796900000000,
+      "tag": "0004_households",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796900100000,
+      "tag": "0005_weigh_ins",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
       "version": "7",
       "when": 1796900500000,
       "tag": "0009_sign_up",
