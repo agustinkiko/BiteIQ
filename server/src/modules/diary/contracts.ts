@@ -44,10 +44,18 @@ const entryValuesSchema = {
   consumedAt: z.string().datetime({ offset: true }),
 } as const;
 
+export const captureMethodSchema = z.enum(["photo", "words", "barcode", "label"]);
+
+export type CaptureMethod = z.infer<typeof captureMethodSchema>;
+
 export const createDiaryEntrySchema = z
   .object({
     clientId: z.string().uuid(),
     ...entryValuesSchema,
+    /** Left out for search. Set by the photo, barcode and label flows. */
+    captureMethod: captureMethodSchema.optional(),
+    /** The photo this food was read from. It must be the person's own. */
+    photoId: z.string().uuid().optional(),
   })
   .strict();
 
@@ -138,6 +146,8 @@ interface DiaryEntryCommon {
   quantity: string;
   calorieSnapshot: string;
   nutrientSnapshot: NutrientValues;
+  captureMethod: CaptureMethod | null;
+  photoId: string | null;
   consumedAt: string;
   createdAt: string;
   updatedAt: string;

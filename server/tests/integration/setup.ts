@@ -49,6 +49,9 @@ export async function truncateIntegrationDatabase(pool: Pool): Promise<void> {
     TRUNCATE TABLE
       daily_nutrition_summaries,
       food_entries,
+      meal_photos,
+      usual_portions,
+      ai_settings,
       diary_days,
       food_external_sources,
       food_nutrients,

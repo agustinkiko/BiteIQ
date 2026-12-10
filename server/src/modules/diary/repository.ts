@@ -22,6 +22,7 @@ import {
   foodNutrients,
   foodServings,
   foods,
+  mealPhotos,
   nutrientDefinitions,
   userGoals,
   userProfiles,
@@ -29,6 +30,7 @@ import {
 import type { NutrientValues } from "../foods/contracts.js";
 import { calculateServingNutrition } from "../foods/nutrition.js";
 import type {
+  CaptureMethod,
   CopyDiaryInput,
   CreateDiaryEntryInput,
   CreateQuickAddInput,
@@ -67,7 +69,10 @@ type EntryValues = Pick<
   | "calorieSnapshot"
   | "nutrientSnapshot"
 >;
-type BuildEntryValues = (transaction: DiaryTransaction) => Promise<EntryValues>;
+type BuildEntryValues = (
+  transaction: DiaryTransaction,
+) => Promise<EntryValues & Partial<CaptureValues>>;
+type CaptureValues = Pick<typeof foodEntries.$inferInsert, "captureMethod" | "mealPhotoId">;
 type EntryPlacement = { mealType: MealType; consumedAt: string };
 
 const QUICK_ADD_NAME = "Quick add";
@@ -90,7 +95,8 @@ export class DiaryRepositoryError extends Error {
       | "SERVING_NOT_FOUND"
       | "INVALID_QUANTITY"
       | "INVALID_NUTRITION"
-      | "INVALID_COPY",
+      | "INVALID_COPY"
+      | "PHOTO_NOT_FOUND",
     message: string,
   ) {
     super(message);
@@ -114,9 +120,10 @@ export function createDiaryRepository(db: BiteIqDatabase) {
       input: CreateDiaryEntryInput,
     ): Promise<DiaryDayDto> {
       const quantity = normalizeInputQuantity(input.quantity);
-      return insertEntry(db, userId, input, (transaction) =>
-        foodEntryValues(transaction, input.foodId, input.servingId, quantity),
-      );
+      return insertEntry(db, userId, input, async (transaction) => ({
+        ...(await foodEntryValues(transaction, input.foodId, input.servingId, quantity)),
+        ...(await captureValues(transaction, userId, input.captureMethod, input.photoId)),
+      }));
     },
 
     async createQuickAdd(
@@ -443,6 +450,29 @@ async function foodEntryValues(
     quantity,
     ...(await buildSnapshot(transaction, foodId, servingId, quantity)),
   };
+}
+
+/**
+ * Marks an entry as captured by photo, words, barcode or label. A photo id
+ * must be the person's own; logging from it keeps the photo past the
+ * cleanup of photos that were read but never logged.
+ */
+async function captureValues(
+  transaction: DiaryTransaction,
+  userId: string,
+  captureMethod: CaptureMethod | undefined,
+  photoId: string | undefined,
+): Promise<CaptureValues> {
+  if (!photoId) return { captureMethod: captureMethod ?? null, mealPhotoId: null };
+  const [photo] = await transaction
+    .update(mealPhotos)
+    .set({ loggedAt: sql`coalesce(${mealPhotos.loggedAt}, now())` })
+    .where(and(eq(mealPhotos.id, photoId), eq(mealPhotos.userId, userId)))
+    .returning({ id: mealPhotos.id });
+  if (!photo) {
+    throw new DiaryRepositoryError("PHOTO_NOT_FOUND", "That photo is no longer kept. Take it again.");
+  }
+  return { captureMethod: captureMethod ?? "photo", mealPhotoId: photo.id };
 }
 
 function quickAddValues(
@@ -839,6 +869,8 @@ function entryDto(entry: StoredEntry): DiaryEntryDto {
     quantity: entry.quantity,
     calorieSnapshot: entry.calorieSnapshot,
     nutrientSnapshot: entry.nutrientSnapshot as NutrientValues,
+    captureMethod: entry.captureMethod as CaptureMethod | null,
+    photoId: entry.mealPhotoId,
     consumedAt: entry.consumedAt.toISOString(),
     createdAt: entry.createdAt.toISOString(),
     updatedAt: entry.updatedAt.toISOString(),
