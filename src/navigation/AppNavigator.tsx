@@ -18,10 +18,12 @@ import { AiSettings, aiKeys } from "@/repositories/aiRepository";
 import { AiSettingsScreen } from "@/screens/AiSettingsScreen";
 import { BarcodeScreen } from "@/screens/BarcodeScreen";
 import { CheckInScreen } from "@/screens/CheckInScreen";
+import { DeleteAccountScreen } from "@/screens/DeleteAccountScreen";
 import { DiaryScreen } from "@/screens/DiaryScreen";
 import { ExerciseScreen } from "@/screens/ExerciseScreen";
 import { FoodDetailScreen } from "@/screens/FoodDetailScreen";
 import { FoodSearchScreen } from "@/screens/FoodSearchScreen";
+import { FoodSourcesScreen } from "@/screens/FoodSourcesScreen";
 import { GoalsScreen } from "@/screens/GoalsScreen";
 import { HomeScreen } from "@/screens/HomeScreen";
 import { HouseholdScreen } from "@/screens/HouseholdScreen";
@@ -92,6 +94,8 @@ export function AppNavigator() {
       <Stack.Screen name="PotShare" component={PotShareScreen} />
       <Stack.Screen name="WeighIn" component={WeighInScreen} />
       <Stack.Screen name="CheckIn" component={CheckInScreen} />
+      <Stack.Screen name="FoodSources" component={FoodSourcesScreen} />
+      <Stack.Screen name="DeleteAccount" component={DeleteAccountScreen} />
     </Stack.Navigator>
   );
 }

@@ -124,6 +124,23 @@ export const foodRoutes: FastifyPluginAsync<FoodRoutesOptions> = async (
     return { fats, warnings };
   });
 
+  app.get("/api/foods/sources", async (request) => {
+    await resolveUser(request);
+    const provider = searchProvider(options.providers);
+    if (!provider) return { sources: [] };
+    const metadata = provider.providerMetadata();
+    return {
+      sources: [
+        {
+          id: metadata.id,
+          name: metadata.displayName,
+          attribution: metadata.attribution,
+          testData: metadata.id === "development",
+        },
+      ],
+    };
+  });
+
   app.get("/api/foods/:id", async (request) => {
     await resolveUser(request);
     const params = parseInput(foodParamsSchema, request.params);

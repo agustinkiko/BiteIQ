@@ -13,6 +13,7 @@ import type { BiteIqAuth } from "./auth/auth.js";
 import { requireUser, setAuthenticatedUser } from "./auth/guard.js";
 import type { BiteIqDatabase } from "./db/client.js";
 import { ApiError, ErrorCode, registerErrorHandler } from "./errors.js";
+import { accountRoutes } from "./modules/account/routes.js";
 import { aiRoutes } from "./modules/ai/routes.js";
 import { createSecretBox } from "./modules/ai/secretBox.js";
 import { diaryRoutes } from "./modules/diary/routes.js";
@@ -95,7 +96,7 @@ export async function buildApp(
   });
   await app.register(rateLimit, {
     global: true,
-    max: (request) => isPasswordAuthAttempt(request) ? 10 : 60,
+    max: (request) => isPasswordAuthAttempt(request) || isAccountDataRequest(request) ? 10 : 60,
     timeWindow: "1 minute",
     allowList: (request) => !isRateLimitedRequest(request),
     keyGenerator: (request) => `${rateLimitGroup(request)}:${request.ip}`,
@@ -194,6 +195,7 @@ export async function buildApp(
     await app.register(householdRoutes, { db: options.db });
     await app.register(recipesRoutes, { db: options.db });
     await app.register(weightRoutes, { db: options.db });
+    await app.register(accountRoutes, { db: options.db });
   }
 
   return app;
@@ -298,7 +300,9 @@ function isPublicRequest(request: FastifyRequest): boolean {
 }
 
 function isRateLimitedRequest(request: FastifyRequest): boolean {
-  return isPasswordAuthAttempt(request) || isFoodSearch(request);
+  return isPasswordAuthAttempt(request)
+    || isFoodSearch(request)
+    || isAccountDataRequest(request);
 }
 
 function isPasswordAuthAttempt(request: FastifyRequest): boolean {
@@ -318,6 +322,15 @@ function isFoodSearch(request: FastifyRequest): boolean {
   return request.url.split("?", 1)[0] === "/api/foods/search";
 }
 
+/** Export reads every row the person has; delete cannot be undone. */
+function isAccountDataRequest(request: FastifyRequest): boolean {
+  const path = request.url.split("?", 1)[0];
+  return (request.method === "DELETE" && path === "/api/me")
+    || (request.method === "GET" && path === "/api/me/export");
+}
+
 function rateLimitGroup(request: FastifyRequest): string {
-  return isPasswordAuthAttempt(request) ? "auth" : "food-search";
+  if (isPasswordAuthAttempt(request)) return "auth";
+  if (isAccountDataRequest(request)) return "account-data";
+  return "food-search";
 }

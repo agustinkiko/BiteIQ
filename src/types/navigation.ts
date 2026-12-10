@@ -91,6 +91,8 @@ export type RootStackParamList = {
   /** Log a weight. With a logged weigh-in's values it edits that one. */
   WeighIn: { id: string; localDate: string; weightKg: number } | undefined;
   CheckIn: undefined;
+  FoodSources: undefined;
+  DeleteAccount: undefined;
 };
 
 export type MainTabParamList = {

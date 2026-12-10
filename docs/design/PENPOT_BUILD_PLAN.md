@@ -67,7 +67,7 @@ the app has a screen for this job, but in the old layout.
 | C2 | Diary | Built | 3, 5 |
 | C3 | Nutrition | Built | 3 |
 | C4 | Goals | Built | 3 |
-| C5 | Me | Built (6 of the rows, see below) | 3, 5, 8 |
+| C5 | Me | Built (all rows but Assistants, see below) | 3, 5, 7, 8 |
 | E1 | First day | Built | 3, 4 |
 | E2 | No match | Built | 4, 5 |
 | E3 | Offline | Built (see below) | 4, 5 |
@@ -169,16 +169,35 @@ the app has a screen for this job, but in the old layout.
   after one. Goal type and pace can be changed here, and goal weight stays.
   The Weekly check-in row sits under the macros.
 - **Me (C5).** Household, Goals, AI for photos, Nutrition, Food sources
-  and Units are shown. Food sources reads "USDA + shared recipes" in a kitchen and
-  "USDA + your recipes" outside one, and does not open. Export and Delete
-  need phase 7. Assistants needs phase 9.
-  Penpot has no Nutrition row.
+  and Units are in the first card. Export my data and Delete account are
+  in the second. Assistants needs phase 9. Penpot has no Nutrition row.
 - **Household (H1).** Any member can make an invite link. Only the owner
   sees remove buttons. Kitchen rename and pot delete are not built.
+- **Food sources (C5).** The row reads like the board, "USDA + shared
+  recipes" in a kitchen and "USDA + your recipes" outside one. The
+  database part comes from the server: USDA when it has a key, or the
+  development test foods outside production. It is read-only, because
+  the server owner picks the database. It opens a small screen with no
+  Penpot board.
+- **Export my data (C5).** Penpot says "CSV or JSON". The app saves one
+  JSON file on the web. The native app shows "Download it from OpenBowl
+  on the web", because it cannot save files yet. There is no import yet.
+  The file has AI for photos settings without the key, usual portions,
+  and each meal photo's reading and thumbnail. Full-size photos are left
+  out to keep the file small.
+- **Delete account (C5).** Penpot says "Everything gone within 30 days"
+  and Flow 8 shows a "Scheduled" step. The app deletes everything right
+  away, so the row says so and there is no scheduled step. The confirm
+  screen has no Penpot board. It lists what goes, says it cannot be
+  undone, offers an export, and asks for DELETE or the account's email.
+  A kitchen owner's kitchen passes to the member who joined first. Their
+  recipes and pots are deleted. Others keep their diary entries and their
+  own pots, without the link to the deleted recipe or pot.
 - **Today with Snap (P1, P6).** The Snap card shows when AI for photos
   is set up and the meal for this time of day is empty. A meal logged
   from a photo shows its thumbnail and "Photo · you checked it", but no
-  "520 to 680" range: the diary stores one number per food. Undo deletes the foods just added.
+  "520 to 680" range: the diary stores one number per food. Undo deletes
+  the foods just added.
 - **Camera (P2).** There is no live viewfinder. The shutter opens the
   phone's camera, and the gallery button picks a saved photo. There is no
   Voice mode. The Type mode opens "Tell me in words". The meal chip at the

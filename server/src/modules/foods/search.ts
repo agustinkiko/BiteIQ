@@ -59,6 +59,7 @@ export function createFoodSearch(
 
 export type FoodSearch = ReturnType<typeof createFoodSearch>;
 
+/** The one outside database that search and lookups use: USDA when the server has a key, else the development foods. */
 export function searchProvider(providers: NutritionProviderRegistry) {
   return providers.get("usda") ?? providers.get("development");
 }

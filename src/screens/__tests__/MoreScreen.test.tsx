@@ -3,29 +3,40 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 
 import { authClient } from "@/auth/authClient";
 import { defaultGoal, defaultUser } from "@/config/defaults";
+import { accountRepository } from "@/repositories/accountRepository";
 import { householdRepository } from "@/repositories/householdRepository";
 import { profileRepository } from "@/repositories/profileRepository";
 import { MoreScreen } from "@/screens/MoreScreen";
+import { saveJsonFile } from "@/services/download";
 import { useAppStore } from "@/store/useAppStore";
 import { useOfflineStore } from "@/store/useOfflineStore";
 
 jest.mock("@/auth/authClient", () => ({ authClient: { signOut: jest.fn(), useSession: () => ({ data: { user: { id: "more-screen-user" } } }) } }));
 jest.mock("@/repositories/householdRepository", () => ({ ...jest.requireActual("@/repositories/householdRepository"), householdRepository: { get: jest.fn() } }));
 jest.mock("@/repositories/profileRepository", () => ({ profileRepository: { get: jest.fn() } }));
+jest.mock("@/repositories/accountRepository", () => ({
+  ...jest.requireActual("@/repositories/accountRepository"),
+  accountRepository: { foodSources: jest.fn(), exportData: jest.fn() }
+}));
+jest.mock("@/services/download", () => ({ canSaveFiles: true, saveJsonFile: jest.fn() }));
 
 const userId = "more-screen-user";
 const date = "2026-09-19";
 
+const navigate = jest.fn();
+const usda = { id: "usda", name: "USDA FoodData Central", attribution: "USDA", testData: false };
+
 function renderMore() {
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, retry: false } } });
   client.setQueryData(["diary", userId, date], { private: true });
-  render(<QueryClientProvider client={client}><MoreScreen navigation={{ navigate: jest.fn() }} /></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><MoreScreen navigation={{ navigate }} /></QueryClientProvider>);
   return client;
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(profileRepository.get).mockResolvedValue(null);
+  jest.mocked(accountRepository.foodSources).mockResolvedValue([usda]);
   jest.mocked(householdRepository.get).mockResolvedValue(null);
   useAppStore.setState({
     hasCompletedOnboarding: true,
@@ -91,6 +102,57 @@ it("shows calories alone when no pace is stored", () => {
   expect(screen.getByText("1,731 kcal")).toBeTruthy();
 });
 
+it("lists the rows in the board's order", async () => {
+  jest.mocked(profileRepository.get).mockResolvedValue({ measurementSystem: "metric" } as never);
+  renderMore();
+  await screen.findByText("Metric");
+  const titles = screen.getAllByText(/^(Household|Goals|Nutrition|Food sources|Units|Export my data|Delete account)$/);
+  expect(titles.map((node) => node.props.children)).toEqual(["Household", "Goals", "Nutrition", "Food sources", "Units", "Export my data", "Delete account"]);
+});
+
+it("shows the food database this server searches and opens its screen", async () => {
+  renderMore();
+  expect(await screen.findByText("USDA + your recipes")).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: /Food sources/ }));
+  expect(navigate).toHaveBeenCalledWith("FoodSources");
+});
+
+it.each([
+  [[], "No food database · your recipes"],
+  [[{ id: "development", name: "Development nutrition fixtures", attribution: "x", testData: true }], "Test foods + your recipes"]
+])("names the sources plainly: %j", async (sources, text) => {
+  jest.mocked(accountRepository.foodSources).mockResolvedValue(sources);
+  renderMore();
+  expect(await screen.findByText(text)).toBeTruthy();
+});
+
+it("downloads the export file named by its date and says it is saved", async () => {
+  const file = { format: "openbowl-export" as const, formatVersion: 1, exportedAt: "2026-12-10T08:00:00.000Z", sections: { account: {} } };
+  jest.mocked(accountRepository.exportData).mockResolvedValue(file);
+  renderMore();
+  expect(screen.getByText("One JSON file, anytime")).toBeTruthy();
+
+  fireEvent.press(screen.getByRole("button", { name: /Export my data/ }));
+
+  expect(await screen.findByText("File ready. Check your downloads.")).toBeTruthy();
+  expect(saveJsonFile).toHaveBeenCalledWith("openbowl-export-2026-12-10.json", file);
+});
+
+it("says so when the export fails", async () => {
+  jest.mocked(accountRepository.exportData).mockRejectedValue(new TypeError("Failed to fetch"));
+  renderMore();
+  fireEvent.press(screen.getByRole("button", { name: /Export my data/ }));
+  expect((await screen.findByRole("alert")).props.children).toBe("Could not export your data. Check your connection and try again.");
+  expect(saveJsonFile).not.toHaveBeenCalled();
+});
+
+it("opens the delete confirmation from its row", () => {
+  renderMore();
+  expect(screen.getByText("Removes everything, right away")).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: /Delete account/ }));
+  expect(navigate).toHaveBeenCalledWith("DeleteAccount");
+});
+
 it("shows the kitchen on the Household row and opens it", async () => {
   jest.mocked(householdRepository.get).mockResolvedValue({
     id: "kitchen-1",
@@ -109,7 +171,7 @@ it("shows the kitchen on the Household row and opens it", async () => {
 
   expect(screen.getByText("Share recipes and pots")).toBeTruthy();
   expect(await screen.findByText("Our kitchen · 2 people")).toBeTruthy();
-  expect(screen.getByText("USDA + shared recipes")).toBeTruthy();
+  expect(await screen.findByText("USDA + shared recipes")).toBeTruthy();
   fireEvent.press(screen.getByText("Household"));
   expect(navigation.navigate).toHaveBeenCalledWith("Household");
 });

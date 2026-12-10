@@ -92,6 +92,42 @@ describe("targeted request rate limits", () => {
     }
   });
 
+  it("limits account export and delete to 10 a minute, apart from profile edits", async () => {
+    const app = await buildApp({
+      logger: false,
+      auth: testAuth(),
+      clientOrigins: [allowedOrigin],
+    });
+    app.get("/api/me/export", async () => ({ ok: true }));
+    app.delete("/api/me", async () => ({ ok: true }));
+    app.patch("/api/me", async () => ({ ok: true }));
+    const headers = { cookie: authenticatedCookie };
+
+    try {
+      for (let requestNumber = 0; requestNumber < 5; requestNumber += 1) {
+        expect((await app.inject({ method: "GET", url: "/api/me/export", headers })).statusCode).toBe(200);
+        expect((await app.inject({ method: "DELETE", url: "/api/me", headers })).statusCode).toBe(200);
+      }
+      for (let requestNumber = 0; requestNumber < 20; requestNumber += 1) {
+        expect((await app.inject({ method: "PATCH", url: "/api/me", headers })).statusCode).toBe(200);
+      }
+
+      const limitedDelete = await app.inject({ method: "DELETE", url: "/api/me", headers });
+      const limitedExport = await app.inject({ method: "GET", url: "/api/me/export", headers });
+
+      expect(limitedDelete.statusCode).toBe(429);
+      expect(limitedExport.statusCode).toBe(429);
+      expect(limitedDelete.json()).toEqual({
+        error: {
+          code: "RATE_LIMITED",
+          message: "Too many requests. Try again shortly.",
+        },
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
   it("limits food search without limiting health or other private routes", async () => {
     const app = await buildApp({
       logger: false,

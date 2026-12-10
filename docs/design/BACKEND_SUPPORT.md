@@ -28,11 +28,12 @@ grep -rnoE "app\.(get|post|put|patch|delete|all)\(\s*\"[^\"]+" src --include=*.t
 | Sign in | `/api/auth/*` (email and password, Google for allowed addresses), `GET /api/auth/sign-in-methods` |
 | Sign up | `POST /api/auth/sign-up/email` answers 403. Accounts are made with a server script. |
 | Profile | `GET /api/me`, `PATCH /api/me` |
+| Account data | `GET /api/me/export`, `DELETE /api/me` |
 | Goals | `GET /api/goals`, `POST /api/goals/calculate`, `PUT /api/goals` |
 | Diary | `GET /api/diary/:date`, `POST /api/diary/:date/entries`, `PATCH /api/diary/entries/:id`, `DELETE /api/diary/entries/:id` |
 | Quick add | `POST /api/diary/:date/quick-add`, `PATCH /api/diary/quick-add/:id` |
 | Copy | `POST /api/diary/:date/copy`, `GET /api/diary/:date/previous-meals` |
-| Foods | `GET /api/foods/search`, `GET /api/foods/:id`, `GET /api/foods/usual`, `GET /api/foods/cooking-fats`, `GET /api/foods/barcode/:code` |
+| Foods | `GET /api/foods/search`, `GET /api/foods/:id`, `GET /api/foods/usual`, `GET /api/foods/cooking-fats`, `GET /api/foods/sources`, `GET /api/foods/barcode/:code` |
 | Household | `GET /api/household`, `POST /api/household`, `POST /api/household/invites`, `POST /api/household/invites/preview`, `POST /api/household/join`, `POST /api/household/leave`, `DELETE /api/household/members/:userId` |
 | Recipes | `GET /api/recipes`, `POST /api/recipes`, `GET /api/recipes/:id`, `DELETE /api/recipes/:id` |
 | Pots | `GET /api/pots`, `POST /api/pots`, `GET /api/pots/:id`, `POST /api/pots/:id/dismiss` |
@@ -181,9 +182,9 @@ How the numbers are made:
 | Units | C5 | `PATCH /api/me` | Live |
 | **Sign out** | C5 | `/api/auth/sign-out` | Live |
 | Household | C5 | `GET /api/household` | Live |
-| Food sources | C5 | Read only: USDA and the kitchen's recipes. No settings route. | Live |
-| **Export my data** | C5 | No export | Phase 7 |
-| **Delete account** | C5 | No delete | Phase 7 |
+| Food sources | C5 | Read only: `GET /api/foods/sources` for the database, plus the kitchen's recipes. No settings route. | Live |
+| **Export my data**, File ready | C5 | `GET /api/me/export`: one JSON file, 10 a minute | Live |
+| **Delete account**, Confirm | C5 | `DELETE /api/me` with DELETE or the email, 10 a minute. It deletes right away, so the app has no "Scheduled" step. A kitchen passes to the member who joined first. | Live |
 | AI for photos | C5, M2 | `GET /api/ai/settings`, `PUT /api/ai/settings`, `POST /api/ai/test`. The key is encrypted and never returned. | Live |
 | Assistants | C5, M3 | No MCP endpoint | Phase 9 |
 | Manage plan, billing | Flow map only | None | Later |
@@ -229,8 +230,8 @@ Penpot has 42 phone screens. To count them, run
   E2, E3, E4, F1.4, F1.5, F1.6, F1.6b, F1.7, F1.8, H1 to H4, M2 and P1 to
   P10.
 - **4 screens work in part:** B1, C1, C5 and F1.1. The tables above name
-  the part that waits.
-- **6 screens wait for phases 7 to 10:** F1.2, F1.3, M1 and M3 to M5.
+  the part that waits. On C5 only Assistants waits.
+- **6 screens wait for phases 9 and 10:** F1.2, F1.3, M1 and M3 to M5.
 
 The tab bar on B2, C2, C5, E1 and E3 shows **Snap** and **Progress**. Both
 are live.
