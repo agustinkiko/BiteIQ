@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import type { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -7,6 +7,7 @@ import { buildApp } from "../../src/app.js";
 import { createAuth } from "../../src/auth/auth.js";
 import { createDb } from "../../src/db/client.js";
 import { exportSections } from "../../src/modules/account/exportSections.js";
+import { pkceChallenge } from "../../src/modules/assistants/oauth.js";
 import { SAMPLE_PLATE_JPEG_BASE64 } from "../../src/modules/ai/samplePhoto.js";
 import { createNutritionRegistry } from "../../src/providers/nutrition/registry.js";
 import { tablesPointingAtUser } from "../account/userTables.js";
@@ -55,6 +56,7 @@ describe("export my data and delete account", () => {
       db,
       nutritionProviders: createNutritionRegistry({ nodeEnv: "test" }),
       ai: { secret: "account-data-test-secret-account-data" },
+      appUrl: authConfig.appUrl,
     });
     ids = {
       a: (await auth.api.createUser({ body: personA })).user.id,
@@ -102,7 +104,6 @@ describe("export my data and delete account", () => {
     expect(file.sections.diaryDays).toHaveLength(1);
     const [day] = file.sections.diaryDays;
     expect(day.localDate).toBe("2026-09-09");
-    expect(day.entries).toHaveLength(2);
     // 1.5 servings of 100 g chicken at 165 kcal and 31 g protein per 100 g.
     expect(day.entries[0]).toMatchObject({
       entryKind: "food",
@@ -112,7 +113,7 @@ describe("export my data and delete account", () => {
     });
     expect(day.entries[1]).toMatchObject({ entryKind: "quick_add", calorieSnapshot: "350.000000" });
     expect(file.sections.dailySummaries).toEqual([
-      expect.objectContaining({ localDate: "2026-09-09", calorieTotal: "597.500000" }),
+      expect.objectContaining({ localDate: "2026-09-09", calorieTotal: "717.500000" }),
     ]);
     expect(file.sections.goals.adaptiveTarget).toEqual(expect.any(Boolean));
     expect(file.sections.kitchen).toEqual({
@@ -153,6 +154,44 @@ describe("export my data and delete account", () => {
     expect(Buffer.from(file.sections.mealPhotos[0].thumbnailJpegBase64, "base64").subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
     expect(file.sections.mealPhotos[0].reading.items).toHaveLength(3);
     expect(response.body).not.toContain(aiKey("Person A"));
+    expect(file.sections.assistantAccess).toEqual({
+      allowedScopes: ["diary:read", "meals:write", "weight:read"],
+      updatedAt: expect.any(String),
+    });
+    expect(file.sections.assistantConnections).toEqual([
+      {
+        id: expect.any(String),
+        name: "Claude",
+        scopes: ["diary:read", "meals:write"],
+        createdAt: expect.any(String),
+        lastUsedAt: expect.any(String),
+        removedAt: null,
+      },
+    ]);
+    expect(file.sections.assistantActivity).toEqual([
+      expect.objectContaining({ tool: "quick_add", outcome: "changed", summary: expect.stringContaining("Added snack") }),
+    ]);
+    // The snack the assistant added is in the diary, marked with its connection.
+    expect(day.entries).toHaveLength(3);
+    const byAssistant = (day.entries as { assistantConnectionId: string | null }[])
+      .filter((entry) => entry.assistantConnectionId !== null);
+    expect(byAssistant).toEqual([
+      expect.objectContaining({ entryKind: "quick_add", assistantConnectionId: file.sections.assistantConnections[0].id }),
+    ]);
+    for (const secret of [seeds.a.accessToken, seeds.a.refreshToken]) {
+      expect(response.body).not.toContain(secret);
+    }
+    const assistantSecrets = await pool.query<{ secret: string }>(
+      `SELECT t.token_hash AS secret FROM oauth_tokens t
+         JOIN assistant_connections c ON c.id = t.connection_id WHERE c.user_id = $1
+       UNION ALL SELECT code_challenge FROM oauth_authorization_requests WHERE user_id = $1
+       UNION ALL SELECT code_hash FROM oauth_authorization_requests WHERE user_id = $1 AND code_hash IS NOT NULL`,
+      [ids.a],
+    );
+    expect(assistantSecrets.rows.length).toBeGreaterThanOrEqual(3);
+    for (const { secret } of assistantSecrets.rows) {
+      expect(response.body).not.toContain(secret);
+    }
 
     const secrets = await pool.query<{ secret: string }>(
       `SELECT password AS secret FROM account WHERE user_id = $1
@@ -225,6 +264,27 @@ describe("export my data and delete account", () => {
     expect(foods.rowCount).toBe(1);
 
     expect((await request(cookies.a, "GET", "/api/me")).statusCode).toBe(401);
+    // Person A's assistant tokens stop at once; person B's assistant keeps working.
+    expect((await mcp(seeds.a.accessToken, "tools/list")).statusCode).toBe(401);
+    const refreshA = await app.inject({
+      method: "POST",
+      url: "/api/oauth/token",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      payload: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: seeds.a.refreshToken,
+        client_id: seeds.a.clientId,
+      }).toString(),
+    });
+    expect(refreshA.statusCode).toBe(400);
+    expect(refreshA.json()).toMatchObject({ error: "invalid_grant" });
+    const tokensLeftForA = await pool.query(
+      `SELECT 1 FROM oauth_tokens t LEFT JOIN assistant_connections c ON c.id = t.connection_id
+        WHERE c.id IS NULL OR c.user_id = $1`,
+      [ids.a],
+    );
+    expect(tokensLeftForA.rowCount).toBe(0);
+    expect((await mcp(seeds.b.accessToken, "tools/list")).statusCode).toBe(200);
     const signInAgain = await app.inject({
       method: "POST",
       url: "/api/auth/sign-in/email",
@@ -406,9 +466,19 @@ describe("export my data and delete account", () => {
     });
     const photoId = photo.json().reading?.photoId as string;
     const usual = await request(cookie, "PUT", "/api/ai/usual-portions", { foodId: food.foodId, grams: 200 });
-    for (const step of [...steps, kitchen, invite, recipe, pot, dismissal, weighIn, aiSettings, photo, usual]) {
+    const assistantAccess = await request(cookie, "PUT", "/api/assistants/access", {
+      allowedScopes: ["diary:read", "meals:write", "weight:read"],
+    });
+    for (const step of [...steps, kitchen, invite, recipe, pot, dismissal, weighIn, aiSettings, photo, usual, assistantAccess]) {
       expect(step.statusCode, step.body).toBe(200);
     }
+    // An assistant signs in through OAuth and adds a snack over MCP.
+    const tokens = await connectAssistant(cookie);
+    const snack = await mcp(tokens.accessToken, "tools/call", {
+      name: "quick_add",
+      arguments: { calories: 120, meal: "snack", date: "2026-09-09", time: "20:00", name: `${displayName} snack` },
+    });
+    expect(snack.json().result.isError, snack.body).toBe(false);
     // A check-in needs a week of weigh-ins through the route, so it is written directly.
     await pool.query(
       `INSERT INTO weekly_check_ins (user_id, week_start, choice, previous_target_kcal, new_target_kcal)
@@ -420,7 +490,59 @@ describe("export my data and delete account", () => {
        VALUES ($1, $2, NOW() + INTERVAL '1 hour')`,
       [`reset-password:${randomUUID()}`, userId],
     );
-    return { recipeId, potId, photoId };
+    return { recipeId, potId, photoId, ...tokens };
+  }
+
+  async function connectAssistant(cookie: string) {
+    const register = await app.inject({
+      method: "POST",
+      url: "/api/oauth/register",
+      payload: { client_name: "Claude", redirect_uris: [ASSISTANT_REDIRECT] },
+    });
+    const clientId = register.json().client_id as string;
+    const verifier = randomBytes(48).toString("base64url");
+    const authorize = await app.inject({
+      method: "GET",
+      url: `/api/oauth/authorize?${new URLSearchParams({
+        response_type: "code",
+        client_id: clientId,
+        redirect_uri: ASSISTANT_REDIRECT,
+        code_challenge: pkceChallenge(verifier),
+        code_challenge_method: "S256",
+        state: "s",
+        scope: "diary:read meals:write",
+      })}`,
+    });
+    const requestId = new URL(authorize.headers.location as string).searchParams.get("request")!;
+    const decision = await request(cookie, "POST", `/api/oauth/requests/${requestId}/decision`, {
+      decision: "approve",
+      scopes: ["diary:read", "meals:write"],
+    });
+    const code = new URL(decision.json().redirectTo as string).searchParams.get("code")!;
+    const exchanged = await app.inject({
+      method: "POST",
+      url: "/api/oauth/token",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      payload: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: ASSISTANT_REDIRECT,
+        client_id: clientId,
+        code_verifier: verifier,
+      }).toString(),
+    });
+    expect(exchanged.statusCode, exchanged.body).toBe(200);
+    const body = exchanged.json() as { access_token: string; refresh_token: string };
+    return { clientId, accessToken: body.access_token, refreshToken: body.refresh_token };
+  }
+
+  function mcp(accessToken: string, method: string, params: Record<string, unknown> = {}) {
+    return app.inject({
+      method: "POST",
+      url: "/api/mcp",
+      headers: { authorization: `Bearer ${accessToken}`, "mcp-protocol-version": "2025-06-18" },
+      payload: { jsonrpc: "2.0", id: 1, method, params },
+    });
   }
 
   /** Rows in `table` that point at the person through any of its user columns. */
@@ -441,7 +563,9 @@ describe("export my data and delete account", () => {
   }
 });
 
-type Seed = { recipeId: string; potId: string; photoId: string };
+type Seed = { recipeId: string; potId: string; photoId: string; clientId: string; accessToken: string; refreshToken: string };
+
+const ASSISTANT_REDIRECT = "http://127.0.0.1:33418/callback";
 
 async function insertChickenFixture(pool: Pool): Promise<{ foodId: string; servingId: string }> {
   const foodId = randomUUID();
