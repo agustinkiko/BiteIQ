@@ -94,7 +94,7 @@ export function ServerScreen({
         selected
         icon="server-outline"
         title="On my own server"
-        body="Sync and households, on a server you run."
+        body="Sync, households, MCP and your own AI model."
         tag="Free · open source"
       />
       <Option icon="cloud-outline" title="OpenBowl hosted" body="We run it for you. Photo AI included. Leave any time." tag="Later" />
@@ -136,6 +136,9 @@ export function ServerScreen({
               disabled={checking}
               style={styles.mainButton}
             />
+            <AppText variant="small" color={colors.muted} style={styles.centered}>
+              Export your data to one file at any time.
+            </AppText>
           </View>
         </>
       )}
@@ -182,6 +185,9 @@ function Option({ icon, title, body, tag, selected = false }: OptionProps) {
 }
 
 const styles = StyleSheet.create({
+  centered: {
+    textAlign: "center"
+  },
   content: { gap: spacing.lg },
   option: {
     flexDirection: "row",

@@ -27,11 +27,12 @@ it("keeps the phone and hosted choices greyed as later", () => {
   expect(screen.getByText("Free · open source")).toBeTruthy();
 });
 
-it("names only what a server does today: sync and households", () => {
+it("names what your own server does, and promises export but no import", () => {
   renderScreen("web");
 
-  expect(screen.getByText("Sync and households, on a server you run.")).toBeTruthy();
-  expect(screen.queryByText(/MCP|AI model/)).toBeNull();
+  expect(screen.getByText("Sync, households, MCP and your own AI model.")).toBeTruthy();
+  expect(screen.getByText("Export your data to one file at any time.")).toBeTruthy();
+  expect(screen.queryByText(/Move later/)).toBeNull();
 });
 
 describe("on the web", () => {
