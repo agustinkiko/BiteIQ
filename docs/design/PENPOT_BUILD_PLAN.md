@@ -54,16 +54,16 @@ the app has a screen for this job, but in the old layout.
 | Board | Name | Status | Phase |
 |---|---|---|---|
 | Tokens | Shared Table tokens | Built | 1 |
-| F1.1 | Welcome | Missing | 10 |
-| F1.2 | Create account (Google, or email and password) | Missing | 10 |
-| F1.3 | Check your email | Missing | 10 |
+| F1.1 | Welcome | Built (see below) | 10 |
+| F1.2 | Create account (Google, or email and password) | Built (see below) | 10 |
+| F1.3 | Check your email | Built (see below) | 10 |
 | F1.4 | About you | Built | 2 |
 | F1.5 | Your goal | Built | 2 |
 | F1.6 | Activity | Built | 2 |
 | F1.6b | Steep pace check | Built | 2 |
 | F1.7 | Your target | Built | 2 |
 | F1.8 | Household | Missing | 5 |
-| C1 | Sign in | Built (email and password, plus Google) | 3 |
+| C1 | Sign in | Built | 3, 10 |
 | C2 | Diary | Built | 3 |
 | C3 | Nutrition | Built | 3 |
 | C4 | Goals | Built | 3 |
@@ -89,7 +89,7 @@ the app has a screen for this job, but in the old layout.
 | P8 | Offline photos | Missing | 8 |
 | P9 | No AI on this server | Missing | 8 |
 | P10 | Barcode and label | Preview only | 8 |
-| M1 | Where your diary lives | Missing | 10 |
+| M1 | Where your diary lives | Built (see below) | 10 |
 | M2 | AI for photos | Preview only | 8 |
 | M3 | Connect an assistant | Preview only | 9 |
 | M4 | Approve access | Missing | 9 |
@@ -135,8 +135,31 @@ the app has a screen for this job, but in the old layout.
 - **Me (C5).** Only Goals, Nutrition and Units are shown. Household and
   Food sources need phase 5. Export and Delete need phase 7. AI for photos
   needs phase 8. Assistants needs phase 9. Penpot has no Nutrition row.
-- **Sign in (C1).** No "Forgot password?", "New here? Create an account"
-  or "Change server" yet. They need phase 10.
+- **Welcome (F1.1).** Penpot lists "Log your share of a shared pot" and
+  "Targets that learn your real burn". Those need phases 5 and 6, so the
+  list names what works today. On a closed server, Welcome says the
+  server is private and offers only **Sign in**.
+- **Create account (F1.2).** The form asks for a name too, because an
+  account needs one; About you starts with it. There is no "I agree to
+  the Terms and Privacy Policy" box: the project has no terms page yet.
+  On a closed server, the form is replaced by "This server is private".
+- **Check your email (F1.3).** A web page cannot open a mail app, so the
+  main button is "Open Gmail" (or Outlook, Yahoo Mail, iCloud Mail,
+  Proton Mail) for those addresses and is hidden for others. Resend
+  waits one minute.
+- **Recovery.** Penpot has no boards for "Forgot password", its "Check
+  your email" step or "New password". The app builds them in the same
+  style. A server without email says so and asks people to contact the
+  person who runs it.
+- **Sign in (C1).** "New here? Create an account" becomes "This server
+  is private" on a closed server with no Google sign-in.
+- **Where your diary lives (M1).** On the web, a page can sign in only
+  to the server that served it, so M1 names this page's server and
+  **Go to my server** opens the other server's page. The native app
+  checks the server and uses it after the app is opened again. The "On
+  my own server" text names only syncing, because households, MCP and
+  AI models wait for phases 5, 8 and 9. "Move later with one export
+  file" waits for phase 7.
 
 ## Product choices
 

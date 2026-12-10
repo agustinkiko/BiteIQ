@@ -25,8 +25,9 @@ grep -rnoE "app\.(get|post|put|patch|delete|all)\(\s*\"[^\"]+" src --include=*.t
 
 | Area | Routes |
 |---|---|
-| Sign in | `/api/auth/*` (email and password, Google for allowed addresses), `GET /api/auth/sign-in-methods` |
-| Sign up | `POST /api/auth/sign-up/email` answers 403. Accounts are made with a server script. |
+| Sign in | `/api/auth/*` (email and password, Google), `GET /api/auth/sign-in-methods` (Google, sign-up mode, email) |
+| Sign up | `POST /api/auth/sign-up/email`. `SIGN_UP=open` lets anyone join. The default, closed, answers 403, and the server script still makes accounts. |
+| Email | `GET /api/auth/verify-email`, `POST /api/auth/send-verification-email`, `POST /api/auth/request-password-reset`, `GET /api/auth/reset-password/:token`, `POST /api/auth/reset-password`. They need SMTP settings. |
 | Profile | `GET /api/me`, `PATCH /api/me` |
 | Goals | `GET /api/goals`, `POST /api/goals/calculate`, `PUT /api/goals` |
 | Diary | `GET /api/diary/:date`, `POST /api/diary/:date/entries`, `PATCH /api/diary/entries/:id`, `DELETE /api/diary/entries/:id` |
@@ -43,10 +44,10 @@ route that does not exist.
 | Step or button | Board | Server | Status |
 |---|---|---|---|
 | Welcome, **I already have an account** | F1.1, B1 | None | App only |
-| **Create account** | F1.1, B1 | Opens F1.2. Sign-up route answers 403. | Phase 10 |
-| **Continue with Google** for a new person | F1.2 | Google sign-in works only for allowed addresses | Phase 10 |
-| **Create account** with email and password | F1.2 | Sign-up route answers 403 | Phase 10 |
-| **Open email app**, **Resend link** | F1.3 | No email sending | Phase 10 |
+| **Create account** | F1.1, B1 | Opens F1.2. A closed server shows "This server is private" instead. | Live |
+| **Continue with Google** for a new person | F1.2 | `/api/auth/sign-in/social`. Any address with `SIGN_UP=open`, allowed addresses when closed. Web only. | Live |
+| **Create account** with email and password | F1.2 | `POST /api/auth/sign-up/email` | Live |
+| **Open email app**, **Resend link** | F1.3 | `POST /api/auth/send-verification-email`. The link is `GET /api/auth/verify-email`. | Live |
 | About you | F1.4 | `PATCH /api/me` | Live |
 | Your goal, pace chips | F1.5 | `POST /api/goals/calculate` | Live |
 | Activity, workouts choice, **Calculate my target** | F1.6 | `POST /api/goals/calculate` | Live |
@@ -61,9 +62,9 @@ route that does not exist.
 |---|---|---|---|
 | **Sign in** | C1 | `/api/auth/sign-in/email` | Live |
 | **Continue with Google** | C1 | `/api/auth/*`, allowed addresses only | Live |
-| **Forgot password?** | C1 | No email sending | Phase 10 |
-| **New here? Create an account** | C1 | Sign-up route answers 403 | Phase 10 |
-| **Change server**, **Connect to my server** | C1, M1 | The server address is fixed in the build | Phase 10 |
+| **Forgot password?**, Check your email, New password | C1 | `POST /api/auth/request-password-reset`, `GET /api/auth/reset-password/:token`, `POST /api/auth/reset-password`. Without SMTP the screen says to ask the person who runs the server. | Live |
+| **New here? Create an account** | C1 | `POST /api/auth/sign-up/email` | Live |
+| **Change server**, **Connect to my server** | C1, M1 | `GET /api/health/ready` on the new server (native app). The web app names its own server and opens the other server's page. | Live |
 | "On this phone", "OpenBowl hosted" | M1 | None | Later |
 
 ## Flow 3: Log food by search
@@ -171,12 +172,12 @@ Anthropic, OpenAI, or an OpenAI-compatible server such as Ollama.
 Penpot has 42 phone screens. To count them, run
 `ls docs/design/penpot | grep -vcE "^(Flow|Tokens)"`.
 
-- **8 screens need only live routes:** B4, C3, E1, E4, F1.4, F1.5, F1.6
-  and F1.6b.
-- **11 screens work in part:** B1, B2, B3, C1, C2, C4, C5, E2, E3, F1.1
-  and F1.7. The tables above name the part that waits.
-- **23 screens wait for phases 5 to 10:** B5, F1.2, F1.3, F1.8, H1 to H4,
-  M1 to M5 and P1 to P10.
+- **13 screens need only live routes:** B4, C1, C3, E1, E4, F1.1, F1.2,
+  F1.3, F1.4, F1.5, F1.6, F1.6b and M1.
+- **9 screens work in part:** B1, B2, B3, C2, C4, C5, E2, E3 and F1.7.
+  The tables above name the part that waits.
+- **20 screens wait for phases 5 to 9:** B5, F1.8, H1 to H4, M2 to M5
+  and P1 to P10.
 
 The tab bar on B2, C2, C5, E1 and E3 shows **Snap** (phase 8) and
 **Progress** (phase 6). The app shows **Log** in place of **Snap** and
