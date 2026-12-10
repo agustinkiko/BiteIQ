@@ -15,7 +15,6 @@ import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { EstimateBadge, SourceBadge } from "@/components/SourceBadge";
 import { noBrowserOutline } from "@/components/TextField";
-import { featureFlags } from "@/config/features";
 import { colors, fonts, gradients, radius, spacing } from "@/config/theme";
 import { useDayLog } from "@/hooks/useDayLog";
 import { createClientId } from "@/repositories/diaryRepository";
@@ -194,12 +193,7 @@ export function FoodSearchScreen({ navigation, route }: Props) {
         <>
           <View style={styles.chips}>
             <Chip icon="flash" label="Quick add" onPress={() => openQuickAdd()} />
-            {featureFlags.barcode.enabled ? (
-              <Chip icon="barcode-outline" label="Barcode" onPress={() => navigation.navigate("AddMeal", { preferredMode: "barcode", mealType, date })} />
-            ) : null}
-            {featureFlags.mealPhoto.enabled ? (
-              <Chip icon="camera-outline" label="Photo" onPress={() => navigation.navigate("AddMeal", { preferredMode: "photo", mealType, date })} />
-            ) : null}
+            <Chip icon="barcode-outline" label="Barcode" onPress={() => navigation.navigate("Barcode", { mealType, date })} />
           </View>
 
           {usual.length > 0 ? (

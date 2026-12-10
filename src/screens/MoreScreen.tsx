@@ -14,6 +14,8 @@ import { colors, radius, spacing } from "@/config/theme";
 import { profileRepository } from "@/repositories/profileRepository";
 import { todayKey } from "@/services/dates";
 import { poundsFromKilograms } from "@/services/goalPresentation";
+import { useAiSettings } from "@/hooks/usePhotoLogging";
+import { AiSettings } from "@/repositories/aiRepository";
 import { useAppStore } from "@/store/useAppStore";
 import { Goal, MeasurementSystem } from "@/types/domain";
 
@@ -33,7 +35,6 @@ export function MoreScreen({ navigation }: { navigation: any }) {
   const user = useAppStore((state) => state.user);
   const serverStateUserId = useAppStore((state) => state.serverStateUserId);
   const goal = useAppStore((state) => state.goal);
-  const providerConfig = useAppStore((state) => state.providerConfig);
   const selectedDate = useAppStore((state) => state.selectedDate);
   const profileQuery = useQuery({
     queryKey: ["profile", serverStateUserId],
@@ -41,12 +42,7 @@ export function MoreScreen({ navigation }: { navigation: any }) {
     enabled: Boolean(serverStateUserId)
   });
   const units = profileQuery.data?.measurementSystem;
-  const capturePreviewEnabled =
-    featureFlags.mealPhoto.enabled ||
-    featureFlags.barcode.enabled ||
-    featureFlags.label.enabled ||
-    featureFlags.voice.enabled ||
-    featureFlags.naturalLanguageAi.enabled;
+  const aiSettings = useAiSettings().data;
 
   const tracking: Row[] = [
     { icon: "flag-outline", title: "Goals", detail: goalSummary(goal, units), onPress: () => navigation.navigate("Goals") },
@@ -62,16 +58,13 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       : [])
   ];
 
-  const previews: Row[] = [
-    ...(featureFlags.naturalLanguageAi.enabled
-      ? [{ icon: "sparkles-outline" as const, title: "Assistant", detail: DEVELOPMENT_PREVIEW, onPress: () => navigation.navigate("Assistant") }]
-      : []),
-    ...(capturePreviewEnabled
-      ? [{ icon: "camera-outline" as const, title: "AI capture", detail: DEVELOPMENT_PREVIEW, onPress: () => navigation.navigate("AddMeal") }]
-      : []),
-    ...(featureFlags.aiProviderConfig.enabled
-      ? [{ icon: "settings-outline" as const, title: "AI provider", detail: `${DEVELOPMENT_PREVIEW} • ${providerConfig.label} • ${providerConfig.modelName}`, onPress: () => navigation.navigate("Settings") }]
-      : [])
+  const settings: Row[] = [
+    {
+      icon: "camera-outline",
+      title: "AI for photos",
+      detail: aiSummary(aiSettings),
+      onPress: () => navigation.navigate("AiSettings")
+    }
   ];
 
   async function handleSignOut() {
@@ -108,7 +101,7 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       />
 
       <RowCard rows={tracking} />
-      {previews.length ? <RowCard rows={previews} /> : null}
+      <RowCard rows={settings} />
 
       <View style={styles.footer}>
         <AppText weight="700">No ads. No data selling.</AppText>
@@ -126,6 +119,13 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       </View>
     </Screen>
   );
+}
+
+/** "Off", "OpenRouter, with your own key", or what is missing. */
+function aiSummary(settings: AiSettings | undefined): string {
+  if (!settings) return "Photo logging";
+  if (settings.mode === "off") return "Off";
+  return settings.connectionLabel ?? "Not finished. Tap to set it up";
 }
 
 /** "2,100 kcal · lose 0.5 kg/wk", in the person's units. */

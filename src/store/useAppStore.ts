@@ -2,15 +2,12 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-import { defaultFoodSourceConfig, defaultGoal, defaultProviderConfig, defaultUser } from "@/config/defaults";
+import { defaultFoodSourceConfig, defaultGoal, defaultUser } from "@/config/defaults";
 import { localId } from "@/services/foodEntry";
 import { shiftDateKey, todayKey } from "@/services/dates";
 import {
-  ChatMessage,
-  CorrectionFeedback,
   DailyLog,
   DatabaseFood,
-  AITask,
   ExerciseEntry,
   FoodItem,
   FoodSourceConfig,
@@ -19,15 +16,12 @@ import {
   Goal,
   Meal,
   MealType,
-  ModelProviderConfig,
-  ProviderType,
   RecentFood,
   StoredGoal,
   User,
   UserProfile,
   WeightEntry
 } from "@/types/domain";
-import { MealDraft } from "@/types/navigation";
 
 type AppState = {
   hasHydrated: boolean;
@@ -44,16 +38,12 @@ type AppState = {
   selectedDate: string;
   weights: WeightEntry[];
   recentFoods: RecentFood[];
-  drafts: Record<string, MealDraft>;
-  correctionFeedback: CorrectionFeedback[];
-  providerConfig: ModelProviderConfig;
   foodSourceConfig: FoodSourceConfig;
   /**
    * Remote foods the user has interacted with, kept so recents, diary edits,
    * and re-logging keep working without another network round trip.
    */
   cachedFoods: Record<string, DatabaseFood>;
-  chatMessages: ChatMessage[];
 
   setHasHydrated: (value: boolean) => void;
   completeOnboarding: (profile: UserProfile, goal: StoredGoal, authenticatedUserId?: string) => void;
@@ -62,7 +52,6 @@ type AppState = {
   clearServerSession: (authenticatedUserId: string) => void;
   updateUser: (patch: Partial<User>) => void;
   updateGoal: (patch: Partial<Goal>) => void;
-  upsertProviderConfig: (config: ModelProviderConfig) => void;
   updateFoodSource: (sourceId: Exclude<FoodSourceId, "local">, patch: Partial<FoodSourceSettings>) => void;
   cacheFood: (food: DatabaseFood) => void;
 
@@ -85,13 +74,6 @@ type AppState = {
 
   recordFoodUse: (foodId: string) => void;
 
-  saveDraft: (draft: MealDraft) => void;
-  updateDraft: (draftId: string, patch: Partial<MealDraft>) => void;
-  commitDraft: (draftId: string, date?: string) => Meal | undefined;
-  discardDraft: (draftId: string) => void;
-
-  addChatMessage: (message: ChatMessage) => void;
-  clearChat: () => void;
   resetDiary: () => void;
 };
 
@@ -106,7 +88,7 @@ export function selectLog(state: Pick<AppState, "logs">, date: string): DailyLog
 
 export const useAppStore = create<AppState>()(
   persist(
-    (set, get) => ({
+    (set) => ({
       hasHydrated: false,
       hasCompletedOnboarding: false,
       serverStateUserId: undefined,
@@ -119,19 +101,8 @@ export const useAppStore = create<AppState>()(
       selectedDate: todayKey(),
       weights: [],
       recentFoods: [],
-      drafts: {},
-      correctionFeedback: [],
-      providerConfig: defaultProviderConfig,
       foodSourceConfig: defaultFoodSourceConfig,
       cachedFoods: {},
-      chatMessages: [
-        {
-          id: "chat-welcome",
-          role: "assistant",
-          content: "Ask me about today's macros, meal ideas, or a food estimate.",
-          createdAt: new Date().toISOString()
-        }
-      ],
 
       setHasHydrated: (value) => set({ hasHydrated: value }),
       completeOnboarding: (profile, serverGoal, authenticatedUserId) =>
@@ -167,10 +138,7 @@ export const useAppStore = create<AppState>()(
             selectedDate: todayKey(),
             weights: [],
             recentFoods: [],
-            drafts: {},
-            correctionFeedback: [],
-            cachedFoods: {},
-            chatMessages: []
+            cachedFoods: {}
           };
         }),
       updateUser: (patch) => set((state) => ({ user: { ...state.user, ...patch } })),
@@ -182,8 +150,6 @@ export const useAppStore = create<AppState>()(
             goal: { ...state.goal, ...patch, waterMl: waterGoalMl }
           };
         }),
-      upsertProviderConfig: (providerConfig) => set({ providerConfig }),
-
       updateFoodSource: (sourceId, patch) =>
         set((state) => ({
           foodSourceConfig: { ...state.foodSourceConfig, [sourceId]: { ...state.foodSourceConfig[sourceId], ...patch } }
@@ -323,46 +289,6 @@ export const useAppStore = create<AppState>()(
           return { recentFoods: recentFoods.slice(-200) };
         }),
 
-      saveDraft: (draft) => set((state) => ({ drafts: { ...state.drafts, [draft.draftId]: draft } })),
-
-      updateDraft: (draftId, patch) =>
-        set((state) => {
-          const draft = state.drafts[draftId];
-          if (!draft) return state;
-          return { drafts: { ...state.drafts, [draftId]: { ...draft, ...patch } } };
-        }),
-
-      commitDraft: (draftId, date) => {
-        const draft = get().drafts[draftId];
-        if (!draft) return undefined;
-
-        const key = date || get().selectedDate;
-        const meal: Meal = {
-          id: localId("meal"),
-          title: draft.title,
-          mealType: draft.mealType,
-          capturedWith: draft.capturedWith,
-          capturedAt: new Date().toISOString(),
-          entries: draft.entries,
-          inference: draft.inference,
-          photoUri: draft.photoUri,
-          notes: draft.notes
-        };
-
-        get().addMeal(meal, key);
-        get().discardDraft(draftId);
-        return meal;
-      },
-
-      discardDraft: (draftId) =>
-        set((state) => {
-          const drafts = { ...state.drafts };
-          delete drafts[draftId];
-          return { drafts };
-        }),
-
-      addChatMessage: (message) => set((state) => ({ chatMessages: [...state.chatMessages, message] })),
-      clearChat: () => set({ chatMessages: [] }),
       resetDiary: () => set({ logs: {}, weights: [], recentFoods: [] })
     }),
     {
@@ -370,15 +296,14 @@ export const useAppStore = create<AppState>()(
       storage: createJSONStorage(() => AsyncStorage),
       // Authenticated profile and goal data are server-owned and never restored
       // from AsyncStorage. The store only mirrors the current signed-in session.
-      partialize: ({ providerConfig, foodSourceConfig }) => ({
-        providerConfig: sanitizeProviderConfig(providerConfig),
+      partialize: ({ foodSourceConfig }) => ({
         foodSourceConfig: sanitizeFoodSourceConfig(foodSourceConfig)
       }),
-      version: 6,
+      // Version 7 drops the old on-device AI provider settings. AI settings live on the server now.
+      version: 7,
       migrate: (persistedState) => {
         const state = persistedState as Partial<AppState>;
         return {
-          providerConfig: sanitizeProviderConfig(state.providerConfig),
           foodSourceConfig: sanitizeFoodSourceConfig(state.foodSourceConfig)
         } as AppState;
       },
@@ -433,40 +358,6 @@ function goalFromServer(serverGoal: StoredGoal, current: Goal): Goal {
   };
 }
 
-const providerTypes: ProviderType[] = ["mock", "local-codex", "local-claude", "hosted"];
-const aiTasks: AITask[] = [
-  "ocrExtraction",
-  "barcodeInterpretation",
-  "mealPhotoRecognition",
-  "nutritionLabelParsing",
-  "naturalLanguageMealParsing",
-  "portionEstimation",
-  "nutritionEstimation",
-  "assistantChatReasoning"
-];
-
-function sanitizeProviderConfig(value: unknown): ModelProviderConfig {
-  const candidate = record(value);
-  const retryPolicy = record(candidate.retryPolicy);
-  return {
-    id: stringValue(candidate.id, defaultProviderConfig.id),
-    providerType: providerTypes.includes(candidate.providerType as ProviderType)
-      ? candidate.providerType as ProviderType
-      : defaultProviderConfig.providerType,
-    label: stringValue(candidate.label, defaultProviderConfig.label),
-    baseUrl: stringValue(candidate.baseUrl, defaultProviderConfig.baseUrl),
-    modelName: stringValue(candidate.modelName, defaultProviderConfig.modelName),
-    timeoutMs: finiteNumber(candidate.timeoutMs, defaultProviderConfig.timeoutMs),
-    retryPolicy: {
-      maxAttempts: finiteNumber(retryPolicy.maxAttempts, defaultProviderConfig.retryPolicy.maxAttempts),
-      backoffMs: finiteNumber(retryPolicy.backoffMs, defaultProviderConfig.retryPolicy.backoffMs)
-    },
-    enabledTasks: Array.isArray(candidate.enabledTasks)
-      ? candidate.enabledTasks.filter((task): task is AITask => aiTasks.includes(task as AITask))
-      : [...defaultProviderConfig.enabledTasks]
-  };
-}
-
 function sanitizeFoodSourceConfig(value: unknown): FoodSourceConfig {
   const candidate = record(value);
   return {
@@ -491,12 +382,4 @@ function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown>
     : {};
-}
-
-function stringValue(value: unknown, fallback: string): string {
-  return typeof value === "string" && value.trim() ? value : fallback;
-}
-
-function finiteNumber(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }

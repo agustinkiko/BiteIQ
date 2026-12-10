@@ -14,18 +14,15 @@ describe("useAppStore persistence boundary", () => {
       },
       weights: [{ id: "weight-a", date: "2026-09-08", weightKg: 80, createdAt: "2026-09-08T00:00:00.000Z" }],
       recentFoods: [{ foodId: "food-a", useCount: 3, lastUsedAt: "2026-09-08T00:00:00.000Z" }],
-      drafts: { "draft-a": { draftId: "draft-a" } as never },
-      correctionFeedback: [{ id: "feedback-a" } as never],
-      cachedFoods: { "food-a": { id: "food-a" } as never },
-      chatMessages: [{ id: "chat-a", role: "user", content: "private", createdAt: "2026-09-08T00:00:00.000Z" }]
+      cachedFoods: { "food-a": { id: "food-a" } as never }
     });
     useAppStore.getState().updateGoal({ calories: 9876, proteinGrams: 1, waterMl: 3120 });
 
     const partialize = useAppStore.persist.getOptions().partialize;
     const persisted = partialize?.(useAppStore.getState()) as Record<string, unknown>;
 
-    expect(Object.keys(persisted).sort()).toEqual(["foodSourceConfig", "providerConfig"]);
-    expect(JSON.stringify(persisted)).not.toMatch(/9876|3120|weight-a|food-a|draft-a|feedback-a|chat-a|private/);
+    expect(Object.keys(persisted).sort()).toEqual(["foodSourceConfig"]);
+    expect(JSON.stringify(persisted)).not.toMatch(/9876|3120|weight-a|food-a/);
   });
 
   it("drops every account-owned value from prior persisted versions", async () => {
@@ -40,13 +37,13 @@ describe("useAppStore persistence boundary", () => {
       }
     };
 
-    expect(options.version).toBe(6);
+    expect(options.version).toBe(7);
     const migrated = await options.migrate?.(priorState, 2) as Record<string, unknown>;
-    expect(Object.keys(migrated).sort()).toEqual(["foodSourceConfig", "providerConfig"]);
+    expect(Object.keys(migrated).sort()).toEqual(["foodSourceConfig"]);
     expect(JSON.stringify(migrated)).not.toMatch(/9876|2880|stale-user|2026-09-08/);
   });
 
-  it("scrubs stale provider credentials from version-4 persistence", async () => {
+  it("drops the old on-device AI provider, key and all, from version-6 persistence", async () => {
     const options = useAppStore.persist.getOptions();
     const priorState = {
       providerConfig: {
@@ -73,19 +70,11 @@ describe("useAppStore persistence boundary", () => {
       }
     };
 
-    const migrated = await options.migrate?.(priorState, 4) as Record<string, unknown>;
+    const migrated = await options.migrate?.(priorState, 6) as Record<string, unknown>;
     const serialized = JSON.stringify(migrated);
 
-    expect(migrated.providerConfig).toEqual({
-      id: "hosted-safe",
-      providerType: "hosted",
-      label: "Home API",
-      baseUrl: "https://biteiq.home/api",
-      modelName: "server-managed",
-      timeoutMs: 8000,
-      retryPolicy: { maxAttempts: 2, backoffMs: 250 },
-      enabledTasks: ["nutritionEstimation"]
-    });
+    expect(migrated.providerConfig).toBeUndefined();
+    expect(serialized).not.toMatch(/Home API|biteiq\.home\/api|server-managed/);
     expect(migrated.foodSourceConfig).toEqual({
       openfoodfacts: { enabled: true, baseUrl: "https://proxy.home" },
       usda: { enabled: false },
@@ -96,10 +85,6 @@ describe("useAppStore persistence boundary", () => {
 
   it("never persists stale credential fields injected at runtime", () => {
     useAppStore.setState({
-      providerConfig: {
-        ...useAppStore.getState().providerConfig,
-        apiKey: "runtime-secret"
-      } as never,
       foodSourceConfig: {
         ...useAppStore.getState().foodSourceConfig,
         usda: { enabled: true, apiKey: "runtime-usda-secret" }
@@ -113,10 +98,6 @@ describe("useAppStore persistence boundary", () => {
   });
 
   it("clears every User A value while preserving device configuration on account change", () => {
-    const providerConfig = {
-      ...useAppStore.getState().providerConfig,
-      label: "Home API"
-    };
     const foodSourceConfig = {
       ...useAppStore.getState().foodSourceConfig,
       openfoodfacts: { enabled: true, baseUrl: "https://foods.home" }
@@ -143,11 +124,7 @@ describe("useAppStore persistence boundary", () => {
       },
       weights: [{ id: "weight-a", date: "2026-09-08", weightKg: 80, createdAt: "2026-09-08T00:00:00.000Z" }],
       recentFoods: [{ foodId: "food-a", useCount: 3, lastUsedAt: "2026-09-08T00:00:00.000Z" }],
-      drafts: { "draft-a": { draftId: "draft-a" } as never },
-      correctionFeedback: [{ id: "feedback-a" } as never],
       cachedFoods: { "food-a": { id: "food-a" } as never },
-      chatMessages: [{ id: "chat-a", role: "user", content: "private note", createdAt: "2026-09-08T00:00:00.000Z" }],
-      providerConfig,
       foodSourceConfig
     });
 
@@ -167,11 +144,7 @@ describe("useAppStore persistence boundary", () => {
       logs: {},
       weights: [],
       recentFoods: [],
-      drafts: {},
-      correctionFeedback: [],
       cachedFoods: {},
-      chatMessages: [],
-      providerConfig,
       foodSourceConfig
     });
   });

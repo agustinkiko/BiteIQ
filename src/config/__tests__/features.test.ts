@@ -10,6 +10,7 @@ import { HomeScreen } from "@/screens/HomeScreen";
 import { NutritionScreen } from "@/screens/NutritionScreen";
 import { useAppStore } from "@/store/useAppStore";
 import { useOfflineStore } from "@/store/useOfflineStore";
+import { usePhotoQueue } from "@/store/usePhotoQueue";
 
 const mockSignOut = jest.fn();
 
@@ -47,18 +48,13 @@ jest.mock("@/hooks/useDayLog", () => ({
 }));
 
 const deferredFeatures = [
-  "mealPhoto",
-  "barcode",
-  "label",
   "voice",
-  "naturalLanguageAi",
   "fasting",
   "subscriptions",
   "planning",
   "water",
   "exercise",
   "weightProgress",
-  "aiProviderConfig",
   "weeklyAnalytics",
   "localFoodHistory"
 ] as const;
@@ -172,12 +168,22 @@ describe("deferred feature gates", () => {
 
     const screen = renderMore(navigation);
 
-    expect(screen.getAllByText(DEVELOPMENT_PREVIEW)).toHaveLength(3);
-    expect(screen.getByText(/^Development preview •/)).toBeTruthy();
-    fireEvent.press(screen.getByText("Assistant"));
-    fireEvent.press(screen.getByText("AI capture"));
-    expect(navigation.navigate).toHaveBeenCalledWith("Assistant");
-    expect(navigation.navigate).toHaveBeenCalledWith("AddMeal");
+    expect(screen.getAllByText(DEVELOPMENT_PREVIEW)).toHaveLength(1);
+    expect(screen.queryByText("Assistant")).toBeNull();
+    expect(screen.queryByText("AI capture")).toBeNull();
+    fireEvent.press(screen.getByText("Exercise"));
+    expect(navigation.navigate).toHaveBeenCalledWith("Exercise", expect.objectContaining({ date: expect.any(String) }));
+  });
+
+  it("shows AI for photos on Me in production, outside any preview", () => {
+    Object.assign(featureFlags, createFeatureFlags("production"));
+    const navigation = { navigate: jest.fn() };
+
+    const screen = renderMore(navigation);
+
+    expect(screen.queryByText(DEVELOPMENT_PREVIEW)).toBeNull();
+    fireEvent.press(screen.getByText("AI for photos"));
+    expect(navigation.navigate).toHaveBeenCalledWith("AiSettings");
   });
 
   it("signs out through the server and clears the departing account locally", async () => {
@@ -190,7 +196,15 @@ describe("deferred feature gates", () => {
       logs: {
         "2026-09-08": { date: "2026-09-08", meals: [], waterMl: 720, exercises: [] }
       },
-      chatMessages: [{ id: "chat-a", role: "user", content: "private", createdAt: "2026-09-08T00:00:00.000Z" }]
+      cachedFoods: {}
+    });
+    usePhotoQueue.setState({
+      photosByUser: {
+        [userA]: [{
+          clientId: "photo-a", userId: userA, date: "2026-09-08", mealType: "lunch",
+          thumbnail: "private", createdAt: "2026-09-08T00:00:00.000Z", status: "waiting"
+        }]
+      }
     });
     useOfflineStore.setState({
       cachedDays: {
@@ -212,6 +226,7 @@ describe("deferred feature gates", () => {
     );
     const queryClient = new QueryClient();
     queryClient.setQueryData(["diary", userA, "2026-09-08"], { private: true });
+    queryClient.setQueryData(["ai", userA, "settings"], { mode: "own_key", keyLast4: "abcd" });
     const screen = renderMore({ navigate: jest.fn() }, queryClient);
 
     fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
@@ -221,7 +236,8 @@ describe("deferred feature gates", () => {
     finishSignOut({ data: {}, error: null });
     await waitFor(() => expect(useAppStore.getState().serverStateUserId).toBeUndefined());
     expect(useAppStore.getState().logs).toEqual({});
-    expect(useAppStore.getState().chatMessages).toEqual([]);
+    expect(usePhotoQueue.getState().photosByUser[userA]).toBeUndefined();
+    expect(queryClient.getQueryData(["ai", userA, "settings"])).toBeUndefined();
     expect(useOfflineStore.getState().cachedDays[userA]).toBeUndefined();
     expect(queryClient.getQueryData(["diary", userA, "2026-09-08"])).toBeUndefined();
   });

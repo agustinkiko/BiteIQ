@@ -4,7 +4,6 @@ import { ActivityIndicator, Alert, StyleSheet, View } from "react-native";
 import { AppText } from "@/components/AppText";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
-import { ConfidenceBadge } from "@/components/ConfidenceBadge";
 import { Screen } from "@/components/Screen";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { colors, spacing } from "@/config/theme";
@@ -56,19 +55,11 @@ export function MealDetailScreen({ navigation, route }: Props) {
         <AppText variant="title" weight="800">
           {Math.round(mealCalories(meal))}
         </AppText>
-        {meal.inference ? (
-          <>
-            <ConfidenceBadge value={meal.inference.confidence} />
-            <AppText color={colors.muted}>{meal.inference.summary}</AppText>
-            <AppText variant="tiny" color={colors.subtle}>
-              {meal.inference.modelName} • captured with {meal.capturedWith}
-            </AppText>
-          </>
-        ) : (
-          <AppText color={colors.muted}>
-            Logged from the food database — no AI estimate involved.
-          </AppText>
-        )}
+        <AppText color={colors.muted}>
+          {meal.photoId
+            ? "From a photo you checked. Calories come from the food database."
+            : "Logged from the food database — no AI estimate involved."}
+        </AppText>
       </Card>
 
       {meal.entries.map((entry) => (

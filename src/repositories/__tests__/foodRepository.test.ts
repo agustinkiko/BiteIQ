@@ -1,19 +1,12 @@
 import { authClient } from "@/auth/authClient";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render } from "@testing-library/react-native";
 import React from "react";
-import {
-  defaultFoodSourceConfig,
-  defaultProviderConfig,
-  providerPresets
-} from "@/config/defaults";
+import { defaultFoodSourceConfig } from "@/config/defaults";
 import { DEVELOPMENT_PREVIEW } from "@/config/features";
 import { FoodSourceSettingsCard } from "@/components/FoodSourceSettingsCard";
 import { foodRepository } from "@/repositories/foodRepository";
 import { FoodDetailScreen } from "@/screens/FoodDetailScreen";
-import { SettingsScreen } from "@/screens/SettingsScreen";
-import { createModelProvider } from "@/services/ai/providerRegistry";
-import { LocalHttpProvider } from "@/services/ai/providers/localHttpProvider";
 import { fatSecretSource } from "@/services/food/sources/fatSecret";
 import { usdaSource } from "@/services/food/sources/usda";
 import { searchFoods } from "@/services/foodSearch";
@@ -343,11 +336,7 @@ describe("foodRepository", () => {
   });
 
   it("serializes client defaults without provider secret fields", () => {
-    const configuration = {
-      foodSources: defaultFoodSourceConfig,
-      modelProvider: defaultProviderConfig,
-      providerPresets
-    };
+    const configuration = { foodSources: defaultFoodSourceConfig };
     const serialized = JSON.stringify(configuration);
     const keys = serialized.match(/"[^"]+"(?=:)/g)?.map((key) => key.slice(1, -1)) ?? [];
 
@@ -395,83 +384,10 @@ describe("client provider credential boundary", () => {
   beforeEach(() => {
     fetchMock.mockReset();
     global.fetch = fetchMock as unknown as typeof fetch;
-    useAppStore.setState({ providerConfig: defaultProviderConfig });
   });
 
   afterEach(() => {
     jest.restoreAllMocks();
-  });
-
-  it("does not render provider credential inputs or direct vendor choices", () => {
-    const client = createTestQueryClient();
-    const screen = render(
-      React.createElement(
-        QueryClientProvider,
-        { client },
-        React.createElement(SettingsScreen, { navigation: { goBack: jest.fn() } })
-      )
-    );
-
-    expect(screen.queryByText(/^API key$/i)).toBeNull();
-    expect(screen.queryByText("Codex API")).toBeNull();
-    expect(screen.queryByText("Claude API")).toBeNull();
-    expect(screen.getByText("Provider credentials are managed by the OpenBowl server.")).toBeTruthy();
-  });
-
-  it("drops a stale secret when Settings saves a provider", async () => {
-    const save = jest.fn();
-    useAppStore.setState({
-      providerConfig: { ...defaultProviderConfig, apiKey: "stale-secret" } as never,
-      upsertProviderConfig: save
-    });
-    const client = createTestQueryClient();
-    const screen = render(
-      React.createElement(
-        QueryClientProvider,
-        { client },
-        React.createElement(SettingsScreen, { navigation: { goBack: jest.fn() } })
-      )
-    );
-
-    fireEvent.press(screen.getByText("Save provider"));
-
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    expect(save.mock.calls[0]?.[0]).toEqual(defaultProviderConfig);
-    expect(save.mock.calls[0]?.[0]).not.toHaveProperty("apiKey");
-  });
-
-  it("rejects stale direct-vendor provider types", () => {
-    expect(() =>
-      createModelProvider({
-        ...defaultProviderConfig,
-        providerType: "openai",
-        baseUrl: "https://api.openai.com/v1",
-        apiKey: "stale-secret"
-      } as never)
-    ).toThrow("Direct AI provider credentials are not supported in the client.");
-  });
-
-  it("never attaches a stale credential to a self-hosted AI request", async () => {
-    fetchMock.mockResolvedValue(
-      response(200, {
-        taskId: "task-1",
-        confidence: 1,
-        data: { message: "ok", suggestedActions: [], confidence: 1 },
-        clarifyingQuestions: [],
-        provenance: ["hosted"]
-      })
-    );
-    const provider = new LocalHttpProvider({
-      ...defaultProviderConfig,
-      providerType: "hosted",
-      apiKey: "stale-secret"
-    } as never);
-
-    await provider.chat({ message: "hello" });
-
-    const headers = fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string>;
-    expect(headers.Authorization).toBeUndefined();
-    expect(JSON.stringify(fetchMock.mock.calls[0])).not.toContain("stale-secret");
   });
 
   it("blocks direct USDA credentials before any network request", async () => {

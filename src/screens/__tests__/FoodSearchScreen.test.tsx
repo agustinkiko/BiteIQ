@@ -210,15 +210,16 @@ it("shows saved matches when the food database gives a warning", async () => {
   expect(screen.getByText("Broccoli, steamed")).toBeTruthy();
 });
 
-it("shows Quick add and no chip for a feature that is not built", async () => {
+it("shows Quick add and Barcode, and no chip for a feature that is not built", async () => {
   const navigation = renderSearch();
   await screen.findByText("Chicken breast, grilled");
 
-  expect(screen.queryByText("Barcode")).toBeNull();
   expect(screen.queryByText("Photo")).toBeNull();
   expect(screen.queryByText("Recipes")).toBeNull();
   fireEvent.press(screen.getByLabelText("Quick add"));
   expect(navigation.navigate).toHaveBeenCalledWith("QuickAdd", { date: "2026-09-08", mealType: "dinner" });
+  fireEvent.press(screen.getByLabelText("Barcode"));
+  expect(navigation.navigate).toHaveBeenCalledWith("Barcode", { date: "2026-09-08", mealType: "dinner" });
 });
 
 it("explains the usual list to a person with no history", async () => {

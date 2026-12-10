@@ -8,7 +8,9 @@ import { MoreScreen } from "@/screens/MoreScreen";
 import { useAppStore } from "@/store/useAppStore";
 import { useOfflineStore } from "@/store/useOfflineStore";
 
-jest.mock("@/auth/authClient", () => ({ authClient: { signOut: jest.fn() } }));
+jest.mock("@/auth/authClient", () => ({
+  authClient: { signOut: jest.fn(), useSession: () => ({ data: { user: { id: "more-screen-user" } } }) }
+}));
 jest.mock("@/repositories/profileRepository", () => ({ profileRepository: { get: jest.fn() } }));
 
 const userId = "more-screen-user";
