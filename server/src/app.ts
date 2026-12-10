@@ -14,6 +14,12 @@ import { requireUser, setAuthenticatedUser } from "./auth/guard.js";
 import type { SignUpMode } from "./config.js";
 import type { BiteIqDatabase } from "./db/client.js";
 import { ApiError, ErrorCode, registerErrorHandler } from "./errors.js";
+import { accountRoutes } from "./modules/account/routes.js";
+import { aiRoutes } from "./modules/ai/routes.js";
+import { createSecretBox } from "./modules/ai/secretBox.js";
+import { mcpRoutes } from "./modules/assistants/mcp.js";
+import { isPublicOAuthPath, oauthRoutes } from "./modules/assistants/oauth.js";
+import { assistantsRoutes } from "./modules/assistants/routes.js";
 import { diaryRoutes } from "./modules/diary/routes.js";
 import { foodRoutes } from "./modules/foods/routes.js";
 import { goalsRoutes } from "./modules/goals/routes.js";
@@ -34,6 +40,9 @@ export type BuildAppOptions = {
   signUp?: SignUpMode;
   /** True when the server can send email (verification and password reset). */
   emailEnabled?: boolean;
+  /** The public site address. The MCP and OAuth addresses are built from it. */
+  appUrl?: string;
+  ai?: AppAiOptions;
 };
 
 /** What `GET /api/auth/sign-in-methods` tells the app, so it shows only what works. */
@@ -41,6 +50,15 @@ export type SignInMethods = {
   google: boolean;
   signUp: SignUpMode;
   email: boolean;
+};
+
+export type AppAiOptions = {
+  /** The server's AUTH_SECRET. Provider API keys are encrypted with a key derived from it. */
+  secret?: string;
+  /** Tests pass a fake provider here. */
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+  readsPerMinute?: number;
 };
 
 const bodyLimit = 64 * 1024;
@@ -62,6 +80,23 @@ const redactedLogPaths = [
   "cookie",
   "providerKey",
   "diaryContent",
+  "access_token",
+  "refresh_token",
+  "code",
+  "code_verifier",
+  "client_secret",
+  "req.query.code",
+  "req.query.code_challenge",
+  "apiKey",
+  "*.apiKey",
+  "apiKeyCiphertext",
+  "*.apiKeyCiphertext",
+  "image",
+  "*.image",
+  "thumbnail",
+  "*.thumbnail",
+  "req.headers['x-api-key']",
+  "headers['x-api-key']",
   "headers.authorization",
   "headers.cookie",
   "headers['x-usda-api-key']",
@@ -92,9 +127,9 @@ export async function buildApp(
   });
   await app.register(rateLimit, {
     global: true,
-    max: (request) => isPasswordAuthAttempt(request) ? 10 : 60,
+    max: (request) => rateLimitMax[rateLimitGroup(request) ?? "food-search"],
     timeWindow: "1 minute",
-    allowList: (request) => !isRateLimitedRequest(request),
+    allowList: (request) => rateLimitGroup(request) === null,
     keyGenerator: (request) => `${rateLimitGroup(request)}:${request.ip}`,
     errorResponseBuilder: () => new ApiError(
       429,
@@ -181,9 +216,30 @@ export async function buildApp(
       providers: options.nutritionProviders,
     });
     await app.register(diaryRoutes, { db: options.db });
+    const ai = options.ai ?? {};
+    await app.register(aiRoutes, {
+      db: options.db,
+      providers: options.nutritionProviders,
+      secretBox: ai.secret ? createSecretBox(ai.secret) : null,
+      ...(ai.fetch ? { fetch: ai.fetch } : {}),
+      ...(ai.timeoutMs ? { timeoutMs: ai.timeoutMs } : {}),
+      ...(ai.readsPerMinute ? { readsPerMinute: ai.readsPerMinute } : {}),
+    });
     await app.register(householdRoutes, { db: options.db });
     await app.register(recipesRoutes, { db: options.db });
     await app.register(weightRoutes, { db: options.db });
+    await app.register(accountRoutes, { db: options.db });
+
+    if (!options.appUrl) {
+      throw new Error("The public app URL is required when application routes are enabled.");
+    }
+    await app.register(oauthRoutes, { db: options.db, appUrl: options.appUrl });
+    await app.register(assistantsRoutes, { db: options.db, appUrl: options.appUrl });
+    await app.register(mcpRoutes, {
+      db: options.db,
+      appUrl: options.appUrl,
+      providers: options.nutritionProviders,
+    });
   }
 
   return app;
@@ -286,12 +342,21 @@ function isPublicRequest(request: FastifyRequest): boolean {
   const path = request.url.split("?", 1)[0];
   return path === "/api/health/live"
     || path === "/api/health/ready"
-    || path?.startsWith("/api/auth/") === true;
+    || path?.startsWith("/api/auth/") === true
+    // The MCP endpoint checks its own bearer token; OAuth clients have no session.
+    || path === "/api/mcp"
+    || isPublicOAuthPath(path ?? "");
 }
 
-function isRateLimitedRequest(request: FastifyRequest): boolean {
-  return isPasswordAuthAttempt(request) || isFoodSearch(request);
-}
+type RateLimitGroup = "auth" | "account-data" | "food-search" | "oauth" | "mcp";
+
+const rateLimitMax: Record<RateLimitGroup, number> = {
+  auth: 10,
+  "account-data": 10,
+  "food-search": 60,
+  oauth: 30,
+  mcp: 120,
+};
 
 function isPasswordAuthAttempt(request: FastifyRequest): boolean {
   const path = request.url.split("?", 1)[0] ?? "";
@@ -308,10 +373,20 @@ function isPasswordAuthAttempt(request: FastifyRequest): boolean {
   ].some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }
 
-function isFoodSearch(request: FastifyRequest): boolean {
-  return request.url.split("?", 1)[0] === "/api/foods/search";
+/** Export reads every row the person has; delete cannot be undone. */
+function isAccountDataRequest(request: FastifyRequest): boolean {
+  const path = request.url.split("?", 1)[0];
+  return (request.method === "DELETE" && path === "/api/me")
+    || (request.method === "GET" && path === "/api/me/export");
 }
 
-function rateLimitGroup(request: FastifyRequest): string {
-  return isPasswordAuthAttempt(request) ? "auth" : "food-search";
+/** Requests outside every group are not rate-limited. */
+function rateLimitGroup(request: FastifyRequest): RateLimitGroup | null {
+  const path = request.url.split("?", 1)[0] ?? "";
+  if (isPasswordAuthAttempt(request)) return "auth";
+  if (isAccountDataRequest(request)) return "account-data";
+  if (path === "/api/foods/search") return "food-search";
+  if (path === "/api/mcp") return "mcp";
+  if (path.startsWith("/api/oauth/") || path.startsWith("/.well-known/oauth-")) return "oauth";
+  return null;
 }

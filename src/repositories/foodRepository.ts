@@ -32,7 +32,7 @@ type CanonicalFoodSource = Omit<FoodSourceDetails, "verificationState"> & {
   verificationState: string;
 };
 
-type CanonicalFood = {
+export type CanonicalFood = {
   id: string;
   name: string;
   brand: string | null;
@@ -55,7 +55,7 @@ type FoodSearchResponse = {
 
 type FoodDetailResponse = { food: CanonicalFood };
 
-type CanonicalPortion = {
+export type CanonicalPortion = {
   food: CanonicalFood;
   servingId: string;
   servingName: string;
@@ -126,6 +126,15 @@ export const foodRepository = {
     }));
   },
 
+  /** A packaged food by its barcode, from Open Food Facts through the server. */
+  async barcode(code: string, signal?: AbortSignal): Promise<DatabaseFood> {
+    const response = await apiRequest<FoodDetailResponse>(
+      `/foods/barcode/${encodeURIComponent(code)}`,
+      { signal }
+    );
+    return mapCanonicalFood(response.food);
+  },
+
   async get(foodId: string, signal?: AbortSignal): Promise<DatabaseFood> {
     const response = await apiRequest<FoodDetailResponse>(
       `/foods/${encodeURIComponent(foodId)}`,
@@ -135,7 +144,7 @@ export const foodRepository = {
   }
 };
 
-function mapPortion(portion: CanonicalPortion): FoodPortion {
+export function mapPortion(portion: CanonicalPortion): FoodPortion {
   const grams = positiveNumber(portion.consumedGrams);
   const milliliters = positiveNumber(portion.consumedMilliliters);
   return {
@@ -157,7 +166,7 @@ function mapWarning(warning: FoodSearchWarning): FoodSearchWarning {
   };
 }
 
-function mapCanonicalFood(food: CanonicalFood): DatabaseFood {
+export function mapCanonicalFood(food: CanonicalFood): DatabaseFood {
   const basisQuantity = positiveNumber(food.basisQuantity) ?? 100;
   const factor = 100 / basisQuantity;
   const servings = food.servings

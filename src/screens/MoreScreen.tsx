@@ -11,9 +11,16 @@ import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { DEVELOPMENT_PREVIEW, featureFlags } from "@/config/features";
 import { colors, radius, spacing } from "@/config/theme";
+import { assistantsRepository, AssistantsOverview } from "@/repositories/assistantsRepository";
+import { EXPORT_FAILED_MESSAGE, EXPORT_SAVED_MESSAGE, ExportState, useExportData } from "@/hooks/useExportData";
 import { useHousehold } from "@/hooks/useHousehold";
+import { useAiSettings } from "@/hooks/usePhotoLogging";
+import { FoodSource, accountRepository } from "@/repositories/accountRepository";
+import { AiSettings } from "@/repositories/aiRepository";
 import { profileRepository } from "@/repositories/profileRepository";
+import { assistantsQueryKey } from "@/screens/AssistantsScreen";
 import { todayKey } from "@/services/dates";
+import { canSaveFiles } from "@/services/download";
 import { poundsFromKilograms } from "@/services/goalPresentation";
 import { useAppStore } from "@/store/useAppStore";
 import { Goal, MeasurementSystem } from "@/types/domain";
@@ -26,29 +33,34 @@ type Row = {
   onPress?: () => void;
 };
 
-/** Me, after the Penpot board C5. The plan and data-rights rows come in later phases. */
+/** Me, after the Penpot board C5. */
 export function MoreScreen({ navigation }: { navigation: any }) {
   const queryClient = useQueryClient();
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string>();
+  const exportData = useExportData();
   const user = useAppStore((state) => state.user);
   const serverStateUserId = useAppStore((state) => state.serverStateUserId);
   const goal = useAppStore((state) => state.goal);
-  const providerConfig = useAppStore((state) => state.providerConfig);
   const selectedDate = useAppStore((state) => state.selectedDate);
   const profileQuery = useQuery({
     queryKey: ["profile", serverStateUserId],
     queryFn: profileRepository.get,
     enabled: Boolean(serverStateUserId)
   });
+  const assistantsQuery = useQuery({
+    queryKey: assistantsQueryKey(serverStateUserId),
+    queryFn: assistantsRepository.overview,
+    enabled: Boolean(serverStateUserId)
+  });
+  const sourcesQuery = useQuery({
+    queryKey: ["foods", "sources"],
+    queryFn: accountRepository.foodSources,
+    enabled: Boolean(serverStateUserId)
+  });
   const units = profileQuery.data?.measurementSystem;
+  const aiSettings = useAiSettings().data;
   const { household, isError: householdError } = useHousehold();
-  const capturePreviewEnabled =
-    featureFlags.mealPhoto.enabled ||
-    featureFlags.barcode.enabled ||
-    featureFlags.label.enabled ||
-    featureFlags.voice.enabled ||
-    featureFlags.naturalLanguageAi.enabled;
 
   const tracking: Row[] = [
     {
@@ -62,29 +74,34 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       onPress: () => navigation.navigate("Household")
     },
     { icon: "flag-outline", title: "Goals", detail: goalSummary(goal, units), onPress: () => navigation.navigate("Goals") },
+    { icon: "camera-outline", title: "AI for photos", detail: aiSummary(aiSettings), onPress: () => navigation.navigate("AiSettings") },
     {
       icon: "pie-chart-outline",
       title: "Nutrition",
       detail: "Daily nutrients, macro split, and 7-day calories",
       onPress: () => navigation.navigate("Nutrition", { date: selectedDate || todayKey() })
     },
-    { icon: "shield-checkmark-outline", title: "Food sources", detail: household ? "USDA + shared recipes" : "USDA + your recipes" },
+    { icon: "sparkles-outline", title: "Assistants", detail: assistantsSummary(assistantsQuery.data), onPress: () => navigation.navigate("Assistants") },
+    {
+      icon: "shield-checkmark-outline",
+      title: "Food sources",
+      detail: sourcesQuery.data ? sourcesSummary(sourcesQuery.data, Boolean(household)) : sourcesQuery.isError ? "Could not check" : "Checking…",
+      onPress: () => navigation.navigate("FoodSources")
+    },
     ...(units ? [{ icon: "resize-outline" as const, title: "Units", detail: units === "metric" ? "Metric" : "Imperial" }] : []),
     ...(featureFlags.exercise.enabled
       ? [{ icon: "barbell-outline" as const, title: "Exercise", detail: DEVELOPMENT_PREVIEW, onPress: () => navigation.navigate("Exercise", { date: selectedDate || todayKey() }) }]
       : [])
   ];
 
-  const previews: Row[] = [
-    ...(featureFlags.naturalLanguageAi.enabled
-      ? [{ icon: "sparkles-outline" as const, title: "Assistant", detail: DEVELOPMENT_PREVIEW, onPress: () => navigation.navigate("Assistant") }]
-      : []),
-    ...(capturePreviewEnabled
-      ? [{ icon: "camera-outline" as const, title: "AI capture", detail: DEVELOPMENT_PREVIEW, onPress: () => navigation.navigate("AddMeal") }]
-      : []),
-    ...(featureFlags.aiProviderConfig.enabled
-      ? [{ icon: "settings-outline" as const, title: "AI provider", detail: `${DEVELOPMENT_PREVIEW} • ${providerConfig.label} • ${providerConfig.modelName}`, onPress: () => navigation.navigate("Settings") }]
-      : [])
+  const data: Row[] = [
+    {
+      icon: "download-outline",
+      title: "Export my data",
+      detail: exportDetail(exportData.state),
+      ...(canSaveFiles ? { onPress: () => void exportData.start() } : {})
+    },
+    { icon: "trash-outline", title: "Delete account", detail: "Removes everything, right away", onPress: () => navigation.navigate("DeleteAccount") }
   ];
 
   async function handleSignOut() {
@@ -121,7 +138,8 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       />
 
       <RowCard rows={tracking} />
-      {previews.length ? <RowCard rows={previews} /> : null}
+      <RowCard rows={data} />
+      {exportData.state.kind === "failed" ? <AppText accessibilityRole="alert" color={colors.danger}>{EXPORT_FAILED_MESSAGE}</AppText> : null}
 
       <View style={styles.footer}>
         <AppText weight="700">No ads. No data selling.</AppText>
@@ -139,6 +157,50 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       </View>
     </Screen>
   );
+}
+
+/** "Claude connected", or what to do when nothing is. */
+function assistantsSummary(overview: AssistantsOverview | undefined): string {
+  const names = overview?.connections.map((connection) => connection.name) ?? [];
+  if (names.length === 0) return "Connect an AI assistant";
+  if (names.length === 1) return `${names[0]} connected`;
+  return `${names.length} assistants connected`;
+}
+
+/** "Off", "OpenRouter, with your own key", or what is missing. */
+function aiSummary(settings: AiSettings | undefined): string {
+  if (!settings) return "Photo logging";
+  if (settings.mode === "off") return "Off";
+  return settings.connectionLabel ?? "Not finished. Tap to set it up";
+}
+
+function exportDetail(state: ExportState): string {
+  if (!canSaveFiles) return "Download it from OpenBowl on the web";
+  switch (state.kind) {
+    case "idle":
+    case "failed":
+      return "One JSON file, anytime";
+    case "working":
+      return "Preparing your file…";
+    case "saved":
+      return EXPORT_SAVED_MESSAGE;
+    default: {
+      const exhaustive: never = state;
+      return exhaustive;
+    }
+  }
+}
+
+/** "USDA + shared recipes", as on the board. Recipes are always searched; the databases come from the server. */
+function sourcesSummary(sources: FoodSource[], hasKitchen: boolean): string {
+  const recipes = hasKitchen ? "shared recipes" : "your recipes";
+  if (sources.length === 0) return `No food database · ${recipes}`;
+  return [...sources.map(shortSourceName), recipes].join(" + ");
+}
+
+function shortSourceName(source: FoodSource): string {
+  if (source.testData) return "Test foods";
+  return source.id === "usda" ? "USDA" : source.name;
 }
 
 /** "2,100 kcal · lose 0.5 kg/wk", in the person's units. */

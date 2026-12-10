@@ -10,6 +10,8 @@ export type ServerConfig = {
   clientOrigins: string[];
   usdaApiKey?: string;
   signUp: SignUpMode;
+  /** Only for tests and local runs. Production uses the public Open Food Facts API. */
+  openFoodFactsUrl?: string;
   google?: GoogleSignInConfig;
   mail?: MailConfig;
 };
@@ -49,6 +51,7 @@ const environmentSchema = z.object({
   APP_URL: z.string().url("APP_URL must be a valid URL"),
   CLIENT_ORIGINS: z.string().default("http://localhost:8081"),
   USDA_FDC_API_KEY: z.string().trim().optional(),
+  OPEN_FOOD_FACTS_URL: z.string().trim().url("OPEN_FOOD_FACTS_URL must be a valid URL").optional(),
   GOOGLE_CLIENT_ID: z.string().trim().optional(),
   GOOGLE_CLIENT_SECRET: z.string().trim().optional(),
   GOOGLE_ALLOWED_EMAILS: z.string().trim().optional(),
@@ -70,7 +73,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): ServerConfig {
     );
   }
 
-  const { NODE_ENV, HOST, PORT, DATABASE_URL, AUTH_SECRET, APP_URL, CLIENT_ORIGINS, USDA_FDC_API_KEY } = parsed.data;
+  const { NODE_ENV, HOST, PORT, DATABASE_URL, AUTH_SECRET, APP_URL, CLIENT_ORIGINS, USDA_FDC_API_KEY, OPEN_FOOD_FACTS_URL } = parsed.data;
   const clientOrigins = CLIENT_ORIGINS.split(",").map((origin) => origin.trim()).filter(Boolean);
 
   if (clientOrigins.length === 0) {
@@ -104,6 +107,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): ServerConfig {
     clientOrigins,
     ...(USDA_FDC_API_KEY ? { usdaApiKey: USDA_FDC_API_KEY } : {}),
     signUp,
+    ...(OPEN_FOOD_FACTS_URL ? { openFoodFactsUrl: OPEN_FOOD_FACTS_URL } : {}),
     ...(google ? { google } : {}),
     ...(mail ? { mail } : {}),
   };

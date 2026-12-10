@@ -9,11 +9,13 @@ import type { NutritionProviderRegistry } from "../../providers/nutrition/types.
 import { mealTypeSchema } from "../diary/contracts.js";
 import { COOKING_FATS } from "./cookingFats.js";
 import { portionForMeasure } from "./portions.js";
+import { createFoodRepository, type CanonicalFood } from "./repository.js";
 import {
-  createFoodRepository,
-  normalizeFoodText,
-  type CanonicalFood,
-} from "./repository.js";
+  createFoodSearch,
+  providerWarning,
+  searchProvider,
+  type FoodSearchWarning,
+} from "./search.js";
 
 const searchQuerySchema = z
   .object({
@@ -23,6 +25,10 @@ const searchQuerySchema = z
   .strict();
 
 const foodParamsSchema = z.object({ id: z.string().uuid() }).strict();
+
+const barcodeParamsSchema = z
+  .object({ code: z.string().regex(/^\d{8,14}$/u, "A barcode is 8 to 14 digits.") })
+  .strict();
 
 const usualQuerySchema = z
   .object({
@@ -37,61 +43,40 @@ export interface FoodRoutesOptions {
   resolveUser?: (request: FastifyRequest) => Promise<AuthenticatedUser>;
 }
 
-export interface FoodSearchWarning {
-  code: typeof ErrorCode.NUTRITION_PROVIDER_UNAVAILABLE;
-  provider: string;
-  message: string;
-}
-
 export const foodRoutes: FastifyPluginAsync<FoodRoutesOptions> = async (
   app,
   options,
 ) => {
   const repository = createFoodRepository(options.db);
+  const searchFoods = createFoodSearch(repository, options.providers);
   const resolveUser = options.resolveUser ?? requireUser;
 
   app.get("/api/foods/search", async (request) => {
     const user = await resolveUser(request);
     const query = parseInput(searchQuerySchema, request.query);
-    const normalizedQuery = normalizeFoodText(query.q);
-    let localFoods = await repository.searchLocalFoods(
-      user.id,
-      normalizedQuery,
-      query.limit,
-    );
-    const warnings: FoodSearchWarning[] = [];
+    return searchFoods(user.id, query.q, query.limit, request.log);
+  });
 
-    if (normalizedQuery.length >= 3 && localFoods.length < query.limit) {
-      const provider =
-        options.providers.get("usda") ?? options.providers.get("development");
-      if (provider) {
-        let providerFoods;
-        try {
-          providerFoods = await provider.searchFoods({
-            query: normalizedQuery,
-            limit: query.limit,
-          });
-        } catch (error) {
-          request.log.warn(
-            { err: error, provider: provider.id },
-            "nutrition provider search failed",
-          );
-          warnings.push(providerWarning(provider.id));
-          return { foods: localFoods, warnings };
-        }
-
-        for (const providerFood of providerFoods) {
-          await repository.upsertProviderFood(providerFood);
-        }
-        localFoods = await repository.searchLocalFoods(
-          user.id,
-          normalizedQuery,
-          query.limit,
-        );
-      }
+  app.get("/api/foods/barcode/:code", async (request) => {
+    await resolveUser(request);
+    const params = parseInput(barcodeParamsSchema, request.params);
+    const provider = options.providers.get("openfoodfacts");
+    const stored = await repository.findFoodBySource("openfoodfacts", params.code);
+    if (stored) return { food: stored };
+    if (!provider) throw barcodeNotFound();
+    let product;
+    try {
+      product = await provider.lookupBarcode(params.code);
+    } catch (error) {
+      request.log.warn({ err: error, provider: provider.id }, "barcode lookup failed");
+      throw new ApiError(
+        503,
+        ErrorCode.NUTRITION_PROVIDER_UNAVAILABLE,
+        "Open Food Facts is not answering. Try again, or type the food in search.",
+      );
     }
-
-    return { foods: localFoods, warnings };
+    if (!product) throw barcodeNotFound();
+    return { food: await repository.upsertProviderFood(product) };
   });
 
   app.get("/api/foods/usual", async (request) => {
@@ -102,8 +87,7 @@ export const foodRoutes: FastifyPluginAsync<FoodRoutesOptions> = async (
 
   app.get("/api/foods/cooking-fats", async (request) => {
     await resolveUser(request);
-    const provider =
-      options.providers.get("usda") ?? options.providers.get("development");
+    const provider = searchProvider(options.providers);
     const warnings: FoodSearchWarning[] = [];
     if (!provider) return { fats: [], warnings };
 
@@ -140,6 +124,23 @@ export const foodRoutes: FastifyPluginAsync<FoodRoutesOptions> = async (
     return { fats, warnings };
   });
 
+  app.get("/api/foods/sources", async (request) => {
+    await resolveUser(request);
+    const provider = searchProvider(options.providers);
+    if (!provider) return { sources: [] };
+    const metadata = provider.providerMetadata();
+    return {
+      sources: [
+        {
+          id: metadata.id,
+          name: metadata.displayName,
+          attribution: metadata.attribution,
+          testData: metadata.id === "development",
+        },
+      ],
+    };
+  });
+
   app.get("/api/foods/:id", async (request) => {
     await resolveUser(request);
     const params = parseInput(foodParamsSchema, request.params);
@@ -168,10 +169,10 @@ function parseInput<T>(schema: z.ZodType<T>, value: unknown): T {
   return parsed.data;
 }
 
-function providerWarning(provider: string): FoodSearchWarning {
-  return {
-    code: ErrorCode.NUTRITION_PROVIDER_UNAVAILABLE,
-    provider,
-    message: "The nutrition database is unavailable. Try again.",
-  };
+function barcodeNotFound(): ApiError {
+  return new ApiError(
+    404,
+    ErrorCode.BARCODE_NOT_FOUND,
+    "Open Food Facts does not know this barcode.",
+  );
 }

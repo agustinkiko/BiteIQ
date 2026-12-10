@@ -9,7 +9,7 @@ import { PressableScale, Reveal } from "@/components/motion";
 import { ProgressBar } from "@/components/ProgressBar";
 import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
-import { EstimateBadge, KitchenBadge } from "@/components/SourceBadge";
+import { AssistantBadge, EstimateBadge, KitchenBadge } from "@/components/SourceBadge";
 import { WeekStrip } from "@/components/WeekStrip";
 import { waterServingMl } from "@/config/defaults";
 import { featureFlags } from "@/config/features";
@@ -112,11 +112,6 @@ export function DiaryScreen({ navigation }: any) {
             >
               <Ionicons name="copy-outline" size={22} color={colors.ink} />
             </PressableScale>
-            {featureFlags.naturalLanguageAi.enabled ? (
-              <PressableScale accessibilityRole="button" accessibilityLabel="Ask the assistant" hitSlop={10} onPress={() => navigation.navigate("Assistant")} style={styles.headerButton} pressedScale={0.85}>
-                <Ionicons name="sparkles-outline" size={22} color={colors.ink} />
-              </PressableScale>
-            ) : null}
           </View>
         }
       />
@@ -244,7 +239,7 @@ function MealSection({
             <Pressable
               key={entry.id}
               accessibilityRole="button"
-              accessibilityLabel={`${entry.foodItem.name}, ${formatServing(entry)}, ${Math.round(entry.foodItem.nutrition.calories)} kcal${meal.pendingSync ? ", not synced" : ""}`}
+              accessibilityLabel={`${entry.foodItem.name}, ${formatServing(entry)}, ${Math.round(entry.foodItem.nutrition.calories)} kcal${meal.byAssistant ? `, by assistant ${meal.byAssistant}` : ""}${meal.pendingSync ? ", not synced" : ""}`}
               // An entry that waits for a connection has no server id yet, so it cannot be edited.
               disabled={meal.pendingSync}
               onPress={() => onEntryPress(meal, entry)}
@@ -262,6 +257,7 @@ function MealSection({
                   )}
                   {meal.capturedWith === "pot" ? <KitchenBadge label="Shared pot" /> : null}
                   {meal.capturedWith === "recipe" ? <KitchenBadge label="Recipe" /> : null}
+                  {meal.byAssistant ? <AssistantBadge name={meal.byAssistant} /> : null}
                   {meal.pendingSync ? (
                     <View style={styles.waiting}>
                       <Ionicons name="time-outline" size={14} color={colors.subtle} />
@@ -270,7 +266,7 @@ function MealSection({
                   ) : null}
                 </View>
               </View>
-              {meal.inference ? <Ionicons name="sparkles" size={14} color={colors.primary} /> : null}
+              {meal.photoId ? <Ionicons name="camera" size={14} color={colors.primary} accessibilityLabel="From a photo" /> : null}
               <AppText weight="700">{Math.round(entry.foodItem.nutrition.calories).toLocaleString()}</AppText>
             </Pressable>
           ))}

@@ -120,13 +120,22 @@ export async function answerCheckIn(
   );
 }
 
-function acceptedGoal(goal: Goal, profile: Profile, targetKcal: number, now: Date): GoalChange {
-  const input: GoalInput = {
+/**
+ * The goal with the person's own calorie target, macros kept as the split the
+ * Goals screen shows. The Goals screen, an accepted check-in and an assistant
+ * all save a typed target this way.
+ */
+export function ownTargetGoalInput(goal: Goal, targetKcal: number): GoalInput {
+  return {
     ...storedGoalAsInput(goal),
     targetMode: "percentage",
     macros: macroPercentages(goal),
     manualCalorieTargetKcal: targetKcal,
   };
+}
+
+function acceptedGoal(goal: Goal, profile: Profile, targetKcal: number, now: Date): GoalChange {
+  const input = ownTargetGoalInput(goal, targetKcal);
   const calculated: CalculatedGoal = calculateGoal(calculationInput(profile, input, now));
   const unconfirmed = calculated.warnings.filter((warning) => !goal.warnings.includes(warning));
   if (unconfirmed.length > 0) {

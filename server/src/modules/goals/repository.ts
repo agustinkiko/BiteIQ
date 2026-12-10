@@ -265,7 +265,7 @@ export async function saveGoal(
   return withWarnings(saved!);
 }
 
-function withWarnings(goal: StoredGoal): StoredGoal & { warnings: GoalWarning[] } {
+export function withWarnings(goal: StoredGoal): StoredGoal & { warnings: GoalWarning[] } {
   const warnings: GoalWarning[] = [];
   if (Math.abs(Number(goal.weeklyRateKg ?? 0)) > 1) {
     warnings.push("EXTREME_RATE");

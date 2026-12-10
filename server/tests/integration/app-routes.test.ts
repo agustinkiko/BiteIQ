@@ -33,6 +33,7 @@ describe("shared Fastify application", () => {
       auth: testAuth(),
       nutritionProviders: sentinelNutritionRegistry(),
       checkDatabaseHealth,
+      appUrl: "http://127.0.0.1:4000",
     });
     await app.ready();
   });

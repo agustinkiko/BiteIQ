@@ -1,5 +1,5 @@
 import { authClient } from "@/auth/authClient";
-import { ApiError, ApiErrorCode, ApiErrorResponse } from "@/api/contracts";
+import { API_ERROR_CODES, ApiError, ApiErrorCode, ApiErrorResponse } from "@/api/contracts";
 import { apiBaseUrl, ServerAddressError } from "@/config/serverAddress";
 import { Platform } from "react-native";
 
@@ -80,13 +80,5 @@ async function readError(response: Response): Promise<ApiErrorResponse> {
 }
 
 function isApiErrorCode(code: unknown): code is ApiErrorCode {
-  return (
-    code === "AUTH_REQUIRED" ||
-    code === "INVALID_INPUT" ||
-    code === "FOOD_NOT_FOUND" ||
-    code === "NUTRITION_PROVIDER_UNAVAILABLE" ||
-    code === "OFFLINE" ||
-    code === "CONFIGURATION_ERROR" ||
-    code === "API_ERROR"
-  );
+  return API_ERROR_CODES.some((known) => known === code);
 }

@@ -1,17 +1,12 @@
 export const DEVELOPMENT_PREVIEW = "Development preview" as const;
 
 export type DeferredFeature =
-  | "mealPhoto"
-  | "barcode"
-  | "label"
   | "voice"
-  | "naturalLanguageAi"
   | "fasting"
   | "subscriptions"
   | "planning"
   | "water"
   | "exercise"
-  | "aiProviderConfig"
   | "weeklyAnalytics"
   | "localFoodHistory";
 
@@ -23,17 +18,12 @@ export type FeatureGate = {
 export type FeatureFlags = Record<DeferredFeature, FeatureGate>;
 
 const deferredFeatures: DeferredFeature[] = [
-  "mealPhoto",
-  "barcode",
-  "label",
   "voice",
-  "naturalLanguageAi",
   "fasting",
   "subscriptions",
   "planning",
   "water",
   "exercise",
-  "aiProviderConfig",
   "weeklyAnalytics",
   "localFoodHistory"
 ];

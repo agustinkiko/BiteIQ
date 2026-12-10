@@ -83,7 +83,9 @@ export const gradients = {
   /** Screen background: a whisper, top to bottom. */
   canvas: { colors: ["#FDF9F3", "#F6E6D2"], ...vertical },
   /** Cards: a whisper, top to bottom. */
-  surface: { colors: ["#FFFEFB", "#FBF2E6"], ...vertical }
+  surface: { colors: ["#FFFEFB", "#FBF2E6"], ...vertical },
+  /** The camera and the photo behind "Check it": a warm dark table. */
+  camera: { colors: ["#5A3A2A", "#2B1E16"], ...vertical }
 } satisfies Record<string, Gradient>;
 
 export const spacing = {

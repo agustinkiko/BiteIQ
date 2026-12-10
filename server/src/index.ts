@@ -8,6 +8,7 @@ import { createAuth } from "./auth/auth.js";
 import { loadConfig, type ServerConfig } from "./config.js";
 import { createDb } from "./db/client.js";
 import { createSmtpMailer } from "./mail/mailer.js";
+import { startPhotoCleanup } from "./modules/ai/cleanup.js";
 import { createNutritionRegistry } from "./providers/nutrition/registry.js";
 
 type DatabaseClient = {
@@ -66,10 +67,12 @@ export async function startServer(
       auth,
       db,
       clientOrigins: config.clientOrigins,
+      appUrl: config.appUrl,
       googleSignIn: config.google !== undefined,
       signUp: config.signUp,
       emailEnabled: mailer !== undefined,
       nutritionProviders,
+      ai: { secret: config.authSecret },
       checkDatabaseHealth: async () => {
         await db.execute(sql`select 1`);
       },
@@ -80,6 +83,7 @@ export async function startServer(
     throw error;
   }
 
+  const stopPhotoCleanup = startPhotoCleanup(db, app.log);
   let shuttingDown = false;
   return {
     app,
@@ -89,6 +93,7 @@ export async function startServer(
       }
 
       shuttingDown = true;
+      stopPhotoCleanup();
       app.log.info({ signal }, "shutting down API");
       await closeServerResources(app, db.$client);
     },

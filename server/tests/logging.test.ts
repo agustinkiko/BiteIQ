@@ -50,6 +50,9 @@ describe("request logging", () => {
           cookie: request.headers.cookie,
           providerKey: request.headers["x-usda-api-key"],
           diaryContent: body.diaryContent,
+          apiKey: "private-ai-key",
+          settings: { apiKey: "private-nested-ai-key", apiKeyCiphertext: "v1.private-ciphertext" },
+          photo: { image: "private-photo-base64", thumbnail: "private-thumb-base64" },
         },
         "diagnostic record",
       );
@@ -94,6 +97,9 @@ describe("request logging", () => {
     expect(serializedLogs).not.toContain("private-cookie-value");
     expect(serializedLogs).not.toContain("private-provider-key");
     expect(serializedLogs).not.toContain("private diary breakfast notes");
+    for (const secret of ["private-ai-key", "private-nested-ai-key", "v1.private-ciphertext", "private-photo-base64", "private-thumb-base64"]) {
+      expect(serializedLogs).not.toContain(secret);
+    }
   });
 
   it("never writes a sign-in link or its token", async () => {

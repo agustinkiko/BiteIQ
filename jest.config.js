@@ -2,7 +2,7 @@ process.env.EXPO_PUBLIC_API_URL = "https://biteiq.test/api";
 
 module.exports = {
   preset: "jest-expo",
-  setupFilesAfterEnv: ["<rootDir>/jest.setup.js"],
+  setupFilesAfterEnv: ["<rootDir>/jest.setup.js", "<rootDir>/jest.no-network.js"],
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/src/$1"
   },

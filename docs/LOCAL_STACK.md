@@ -83,7 +83,8 @@ can open the confirmation or reset link in a browser.
 ## Food search
 
 The stack has no USDA key, so search returns only the development foods:
-"Chicken Test Food", "Olive Oil Test Food" and "Butter Test Food".
+"Chicken Test Food", "White Rice Test Food", "Broccoli Test Food",
+"Olive Oil Test Food" and "Butter Test Food".
 
 ## Drive the app in a browser
 

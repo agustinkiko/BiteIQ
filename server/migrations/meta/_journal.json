@@ -47,6 +47,20 @@
     {
       "idx": 6,
       "version": "7",
+      "when": 1796900300000,
+      "tag": "0007_photo_ai",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796900400000,
+      "tag": "0008_assistants",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
       "when": 1796900500000,
       "tag": "0009_sign_up",
       "breakpoints": true

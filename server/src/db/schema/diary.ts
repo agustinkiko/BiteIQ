@@ -14,6 +14,8 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
+import { mealPhotos } from "./ai.js";
+import { assistantConnections } from "./assistants.js";
 import { user } from "./auth.js";
 import { foods } from "./foods.js";
 import { pots, recipes } from "./household.js";
@@ -75,7 +77,17 @@ export const foodEntries = pgTable(
       scale: 6,
     }).notNull(),
     nutrientSnapshot: jsonb("nutrient_snapshot").notNull(),
+    /** How the person captured it: "photo", "words", "barcode" or "label". Null for search and quick add. */
+    captureMethod: text("capture_method"),
+    mealPhotoId: uuid("meal_photo_id").references(() => mealPhotos.id, {
+      onDelete: "set null",
+    }),
     consumedAt: utcTimestamp("consumed_at").notNull(),
+    /** The assistant that made or last changed this entry, if one did. */
+    assistantConnectionId: uuid("assistant_connection_id").references(
+      () => assistantConnections.id,
+      { onDelete: "set null" },
+    ),
     createdAt: utcTimestamp("created_at").defaultNow().notNull(),
     updatedAt: utcTimestamp("updated_at").defaultNow().notNull(),
   },
@@ -112,6 +124,10 @@ export const foodEntries = pgTable(
     check(
       "food_entries_entry_kind_shape_check",
       sql`(${table.entryKind} = 'food' and ${table.servingSnapshot} is not null and ${table.recipeId} is null and ${table.potId} is null and ((${table.consumedGrams} is not null and ${table.consumedMilliliters} is null) or (${table.consumedGrams} is null and ${table.consumedMilliliters} is not null))) or (${table.entryKind} = 'quick_add' and ${table.foodId} is null and ${table.servingSnapshot} is null and ${table.consumedGrams} is null and ${table.consumedMilliliters} is null and ${table.recipeId} is null and ${table.potId} is null) or (${table.entryKind} = 'recipe' and ${table.foodId} is null and ${table.servingSnapshot} is null and ${table.consumedGrams} is not null and ${table.consumedMilliliters} is null and ${table.potId} is null) or (${table.entryKind} = 'pot' and ${table.foodId} is null and ${table.servingSnapshot} is null and ${table.consumedGrams} is not null and ${table.consumedMilliliters} is null)`,
+    ),
+    check(
+      "food_entries_capture_method_check",
+      sql`${table.captureMethod} is null or ${table.captureMethod} in ('photo', 'words', 'barcode', 'label')`,
     ),
     check(
       "food_entries_calorie_snapshot_non_negative",
