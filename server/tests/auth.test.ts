@@ -158,7 +158,14 @@ describe("integration database safety", () => {
       ),
     ).toBe("postgresql://biteiq:biteiq@127.0.0.1:55432/biteiq_test");
 
+    expect(
+      validateTestDatabaseUrl(
+        "postgresql://biteiq:biteiq@127.0.0.1:55439/biteiq_test",
+      ),
+    ).toBe("postgresql://biteiq:biteiq@127.0.0.1:55439/biteiq_test");
+
     for (const unsafeUrl of [
+      "postgresql://biteiq:biteiq@127.0.0.1:55440/biteiq_test",
       "postgresql://biteiq:biteiq@127.0.0.1:55432/biteiq",
       "postgresql://biteiq:biteiq@db.internal:5432/biteiq_test",
       "postgresql://biteiq:biteiq@127.0.0.1:5432/biteiq_test",
