@@ -1,13 +1,14 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Switch, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
 import { AppText } from "@/components/AppText";
 import { Card } from "@/components/Card";
 import { Overline } from "@/components/Overline";
 import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
+import { Toggle } from "@/components/Toggle";
 import { colors, radius, spacing } from "@/config/theme";
 import {
   ASSISTANT_SCOPES,
@@ -90,12 +91,10 @@ export function AssistantsScreen({ navigation }: { navigation: any }) {
                     <AppText weight="700">{scopeCopy[scope].mine}</AppText>
                     <AppText variant="small" color={colors.muted}>{scopeCopy[scope].detail}</AppText>
                   </View>
-                  <Switch
-                    accessibilityLabel={scopeCopy[scope].mine}
+                  <Toggle
+                    label={scopeCopy[scope].mine}
                     value={data.allowedScopes.includes(scope)}
-                    onValueChange={(on) => toggle(scope, on)}
-                    trackColor={{ false: colors.track, true: colors.primary }}
-                    thumbColor={colors.onPrimary}
+                    onChange={(on) => toggle(scope, on)}
                   />
                 </View>
               ))}
@@ -126,6 +125,7 @@ export function AssistantsScreen({ navigation }: { navigation: any }) {
 
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel="See what assistants did"
         onPress={() => navigation.navigate("AssistantActivity")}
         style={({ pressed }) => [styles.link, { opacity: pressed ? 0.7 : 1 }]}
       >

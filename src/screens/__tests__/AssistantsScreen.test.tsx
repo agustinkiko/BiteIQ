@@ -52,17 +52,17 @@ function renderScreen() {
 it("shows the MCP address, the switches from the server, and the connected assistant", async () => {
   renderScreen();
   expect(await screen.findByText("https://bite.example.test/api/mcp")).toBeTruthy();
-  expect(screen.getByLabelText("Read my diary and trends").props.value).toBe(true);
-  expect(screen.getByLabelText("Add and edit meals").props.value).toBe(true);
-  expect(screen.getByLabelText("Change my goals").props.value).toBe(false);
-  expect(screen.getByLabelText("Read my weight").props.value).toBe(false);
+  expect(screen.getByRole("switch", { name: "Read my diary and trends" }).props.accessibilityState.checked).toBe(true);
+  expect(screen.getByRole("switch", { name: "Add and edit meals" }).props.accessibilityState.checked).toBe(true);
+  expect(screen.getByRole("switch", { name: "Change my goals" }).props.accessibilityState.checked).toBe(false);
+  expect(screen.getByRole("switch", { name: "Read my weight" }).props.accessibilityState.checked).toBe(false);
   expect(screen.getByText("Claude")).toBeTruthy();
   expect(screen.getByText("Not used yet")).toBeTruthy();
 });
 
 it("saves a switch as the new most an assistant may do", async () => {
   renderScreen();
-  fireEvent(await screen.findByLabelText("Change my goals"), "valueChange", true);
+  fireEvent.press(await screen.findByRole("switch", { name: "Change my goals" }));
   await waitFor(() =>
     expect(calls).toContainEqual({
       method: "PUT",
@@ -70,7 +70,7 @@ it("saves a switch as the new most an assistant may do", async () => {
       body: { allowedScopes: ["diary:read", "meals:write", "goals:write"] }
     })
   );
-  await waitFor(() => expect(screen.getByLabelText("Change my goals").props.value).toBe(true));
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Change my goals" }).props.accessibilityState.checked).toBe(true));
 });
 
 it("removes an assistant and opens the activity", async () => {
