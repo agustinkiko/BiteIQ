@@ -13,6 +13,21 @@ spec:
                 name: biteiq-api
                 port:
                   name: http
+          # MCP clients look for the OAuth discovery documents at the site root.
+          - path: /.well-known/oauth-protected-resource
+            pathType: Prefix
+            backend:
+              service:
+                name: biteiq-api
+                port:
+                  name: http
+          - path: /.well-known/oauth-authorization-server
+            pathType: Prefix
+            backend:
+              service:
+                name: biteiq-api
+                port:
+                  name: http
           - path: /
             pathType: Prefix
             backend:
