@@ -9,13 +9,34 @@ export type ServerConfig = {
   appUrl: string;
   clientOrigins: string[];
   usdaApiKey?: string;
+  signUp: SignUpMode;
   google?: GoogleSignInConfig;
+  mail?: MailConfig;
+};
+
+/**
+ * Who may create an account. `closed` keeps a server private: only Google
+ * addresses in GOOGLE_ALLOWED_EMAILS may join. `open` lets anyone join with
+ * email and password or Google.
+ */
+export type SignUpMode = "closed" | "open";
+
+export type MailConfig = {
+  host: string;
+  port: number;
+  /** True for TLS from the first byte (port 465). False starts plain and upgrades with STARTTLS when offered. */
+  secure: boolean;
+  auth?: { user: string; password: string };
+  from: string;
 };
 
 export type GoogleSignInConfig = {
   clientId: string;
   clientSecret: string;
-  /** Lowercase addresses. Never empty: an open list would let any Google account in. */
+  /**
+   * Lowercase addresses that may join while sign-up is closed. Never empty in
+   * that mode, because an empty list would let no one in. Ignored when open.
+   */
   allowedEmails: string[];
 };
 
@@ -31,6 +52,13 @@ const environmentSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().trim().optional(),
   GOOGLE_CLIENT_SECRET: z.string().trim().optional(),
   GOOGLE_ALLOWED_EMAILS: z.string().trim().optional(),
+  SIGN_UP: z.string().trim().toLowerCase().optional(),
+  SMTP_HOST: z.string().trim().optional(),
+  SMTP_PORT: z.string().trim().optional(),
+  SMTP_USER: z.string().trim().optional(),
+  SMTP_PASSWORD: z.string().optional(),
+  SMTP_SECURE: z.string().trim().toLowerCase().optional(),
+  MAIL_FROM: z.string().trim().optional(),
 });
 
 export function loadConfig(env: NodeJS.ProcessEnv): ServerConfig {
@@ -62,7 +90,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): ServerConfig {
     );
   }
 
-  const google = parseGoogleSignIn(parsed.data);
+  const signUp = parseSignUpMode(parsed.data.SIGN_UP);
+  const google = parseGoogleSignIn(parsed.data, signUp);
+  const mail = parseMail(parsed.data);
 
   return {
     nodeEnv: NODE_ENV,
@@ -73,15 +103,81 @@ export function loadConfig(env: NodeJS.ProcessEnv): ServerConfig {
     appUrl: APP_URL,
     clientOrigins,
     ...(USDA_FDC_API_KEY ? { usdaApiKey: USDA_FDC_API_KEY } : {}),
+    signUp,
     ...(google ? { google } : {}),
+    ...(mail ? { mail } : {}),
   };
 }
 
-function parseGoogleSignIn(env: {
-  GOOGLE_CLIENT_ID?: string | undefined;
-  GOOGLE_CLIENT_SECRET?: string | undefined;
-  GOOGLE_ALLOWED_EMAILS?: string | undefined;
-}): GoogleSignInConfig | undefined {
+function parseSignUpMode(value: string | undefined): SignUpMode {
+  if (!value || value === "closed") return "closed";
+  if (value === "open") return "open";
+  throw new Error(
+    "Invalid server configuration: SIGN_UP must be closed or open",
+  );
+}
+
+function parseMail(env: {
+  SMTP_HOST?: string | undefined;
+  SMTP_PORT?: string | undefined;
+  SMTP_USER?: string | undefined;
+  SMTP_PASSWORD?: string | undefined;
+  SMTP_SECURE?: string | undefined;
+  MAIL_FROM?: string | undefined;
+}): MailConfig | undefined {
+  const host = env.SMTP_HOST ?? "";
+  const user = env.SMTP_USER ?? "";
+  const password = env.SMTP_PASSWORD ?? "";
+  const from = env.MAIL_FROM ?? "";
+
+  if (!host) {
+    if (env.SMTP_PORT || user || password || env.SMTP_SECURE || from) {
+      throw new Error(
+        "Invalid server configuration: SMTP_HOST is required when any other SMTP or MAIL_FROM setting is present",
+      );
+    }
+    return undefined;
+  }
+
+  const port = env.SMTP_PORT ? Number(env.SMTP_PORT) : 587;
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new Error("Invalid server configuration: SMTP_PORT must be a port number");
+  }
+
+  let secure = port === 465;
+  if (env.SMTP_SECURE === "true") secure = true;
+  else if (env.SMTP_SECURE === "false") secure = false;
+  else if (env.SMTP_SECURE) {
+    throw new Error("Invalid server configuration: SMTP_SECURE must be true or false");
+  }
+
+  if (Boolean(user) !== Boolean(password)) {
+    throw new Error(
+      "Invalid server configuration: SMTP_USER and SMTP_PASSWORD must be set together",
+    );
+  }
+
+  if (!from) {
+    throw new Error("Invalid server configuration: MAIL_FROM is required when SMTP_HOST is set");
+  }
+
+  return {
+    host,
+    port,
+    secure,
+    ...(user ? { auth: { user, password } } : {}),
+    from,
+  };
+}
+
+function parseGoogleSignIn(
+  env: {
+    GOOGLE_CLIENT_ID?: string | undefined;
+    GOOGLE_CLIENT_SECRET?: string | undefined;
+    GOOGLE_ALLOWED_EMAILS?: string | undefined;
+  },
+  signUp: SignUpMode,
+): GoogleSignInConfig | undefined {
   const clientId = env.GOOGLE_CLIENT_ID ?? "";
   const clientSecret = env.GOOGLE_CLIENT_SECRET ?? "";
   const allowedEmails = (env.GOOGLE_ALLOWED_EMAILS ?? "")
@@ -99,9 +195,9 @@ function parseGoogleSignIn(env: {
     );
   }
 
-  if (allowedEmails.length === 0) {
+  if (allowedEmails.length === 0 && signUp === "closed") {
     throw new Error(
-      "Invalid server configuration: GOOGLE_ALLOWED_EMAILS must list at least one address when Google sign-in is on",
+      "Invalid server configuration: GOOGLE_ALLOWED_EMAILS must list at least one address when Google sign-in is on and SIGN_UP is closed",
     );
   }
 
