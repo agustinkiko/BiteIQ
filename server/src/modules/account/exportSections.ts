@@ -31,6 +31,7 @@ import {
   weeklyCheckIns,
   weighIns,
 } from "../../db/schema/index.js";
+import { DEFAULT_ALLOWED_SCOPES } from "../assistants/scopes.js";
 import { createHouseholdRepository } from "../household/repository.js";
 
 /** Bump when a section changes shape in a way an importer must know about. */
@@ -299,10 +300,13 @@ async function readMealPhotos(db: BiteIqDatabase, userId: string) {
   return rows.map(({ thumbnail, ...photo }) => ({ ...photo, thumbnailJpegBase64: thumbnail.toString("base64") }));
 }
 
-/** The most an assistant may do, as the switches on Me, Assistants set it. Null until they are first changed. */
+/**
+ * The most an assistant may do, as the switches on Me, Assistants show it.
+ * Until the person changes a switch, that is the default set, with no `updatedAt`.
+ */
 async function readAssistantAccess(db: BiteIqDatabase, userId: string) {
   const [settings] = await db.select().from(assistantSettings).where(eq(assistantSettings.userId, userId));
-  return settings ? withoutUserId(settings) : null;
+  return settings ? withoutUserId(settings) : { allowedScopes: [...DEFAULT_ALLOWED_SCOPES], updatedAt: null };
 }
 
 /** Each assistant the person approved, by name. Never its tokens or OAuth client details. */

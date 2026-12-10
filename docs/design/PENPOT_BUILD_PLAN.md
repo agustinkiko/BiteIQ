@@ -184,7 +184,9 @@ the app has a screen for this job, but in the old layout.
   on the web", because it cannot save files yet. There is no import yet.
   The file has AI for photos settings without the key, usual portions,
   and each meal photo's reading and thumbnail. Full-size photos are left
-  out to keep the file small.
+  out to keep the file small. For assistants it has the M3 maximum, each
+  connection's name, scopes and dates, and the M5 activity log. OAuth
+  clients, sign-in requests and tokens are never in it.
 - **Delete account (C5).** Penpot says "Everything gone within 30 days"
   and Flow 8 shows a "Scheduled" step. The app deletes everything right
   away, so the row says so and there is no scheduled step. The confirm
@@ -192,7 +194,8 @@ the app has a screen for this job, but in the old layout.
   undone, offers an export, and asks for DELETE or the account's email.
   A kitchen owner's kitchen passes to the member who joined first. Their
   recipes and pots are deleted. Others keep their diary entries and their
-  own pots, without the link to the deleted recipe or pot.
+  own pots, without the link to the deleted recipe or pot. Every
+  assistant token of the person stops working at once.
 - **Today with Snap (P1, P6).** The Snap card shows when AI for photos
   is set up and the meal for this time of day is empty. A meal logged
   from a photo shows its thumbnail and "Photo · you checked it", but no

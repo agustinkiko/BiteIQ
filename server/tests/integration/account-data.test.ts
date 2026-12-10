@@ -212,6 +212,12 @@ describe("export my data and delete account", () => {
     expect(response.body).not.toContain(aiKey("Person B"));
   });
 
+  it("exports the default assistant access when the person never changed it", async () => {
+    await pool.query("DELETE FROM assistant_settings WHERE user_id = $1", [ids.b]);
+    const file = (await request(cookies.b, "GET", "/api/me/export")).json();
+    expect(file.sections.assistantAccess).toEqual({ allowedScopes: ["diary:read", "meals:write"], updatedAt: null });
+  });
+
   it("needs a signed-in person to export", async () => {
     const response = await app.inject({ method: "GET", url: "/api/me/export" });
     expect(response.statusCode).toBe(401);
