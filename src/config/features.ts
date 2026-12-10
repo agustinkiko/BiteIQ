@@ -6,7 +6,6 @@ export type DeferredFeature =
   | "label"
   | "voice"
   | "naturalLanguageAi"
-  | "quickAdd"
   | "fasting"
   | "subscriptions"
   | "planning"
@@ -30,7 +29,6 @@ const deferredFeatures: DeferredFeature[] = [
   "label",
   "voice",
   "naturalLanguageAi",
-  "quickAdd",
   "fasting",
   "subscriptions",
   "planning",

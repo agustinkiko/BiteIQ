@@ -165,7 +165,7 @@ Every diary read or mutation returns `{"diary": DiaryDay}`:
   "diary": {
     "localDate":"YYYY-MM-DD",
     "entries":[{
-      "id":"uuid","clientId":"uuid","userId":"uuid","mealType":"breakfast | lunch | dinner | snack","foodId":"uuid | null","foodNameSnapshot":"string","brandSnapshot":"string | null",
+      "id":"uuid","clientId":"uuid","userId":"uuid","kind":"food | quick_add","mealType":"breakfast | lunch | dinner | snack","foodId":"uuid | null","foodNameSnapshot":"string","brandSnapshot":"string | null",
       "sourceSnapshot":{"provider":"string | null","externalId":"string | null","datasetType":"string | null","providerUpdatedAt":"ISO-8601 timestamp | null","importedAt":"ISO-8601 timestamp | null","verificationState":"string | null","attribution":"string | null","licenseCategory":"string | null"},
       "servingSnapshot":{"id":"uuid","name":"string","quantity":"decimal string","unit":"serving | g | ml","gramWeight":"decimal string | null","milliliterVolume":"decimal string | null","isDefault":"boolean","source":"string","sourceServingId":"string | null"},
       "quantity":"decimal string","consumedGrams":"decimal string | null","consumedMilliliters":"decimal string | null","calorieSnapshot":"decimal string","nutrientSnapshot":{"nutrientName":{"amount":"decimal string","unit":"string"}},"consumedAt":"ISO-8601 timestamp","createdAt":"ISO-8601 timestamp","updatedAt":"ISO-8601 timestamp"
@@ -174,6 +174,10 @@ Every diary read or mutation returns `{"diary": DiaryDay}`:
   }
 }
 ```
+
+An entry with `"kind":"quick_add"` is a typed-in calorie estimate. Its
+`foodId`, `servingSnapshot`, `consumedGrams` and `consumedMilliliters` are
+`null`, and its `nutrientSnapshot` holds only the macros the person entered.
 
 Concrete diary success:
 
@@ -376,6 +380,39 @@ curl http://127.0.0.1:4000/api/foods/OPERATOR_SUPPLIED_FOOD_UUID \
   -H 'cookie: OPERATOR_SUPPLIED_SESSION_COOKIE'
 ```
 
+### `GET /api/foods/usual?mealType=&limit=`
+
+Authentication: required. Request query: `mealType` (`breakfast`, `lunch`,
+`dinner`, `snack`) and optional integer `limit` from 1 to 20 (default 8).
+Success: `200 {"usual":[UsedFoodPortion],"recent":[UsedFoodPortion]}`.
+`usual` holds the foods this user logged at least twice in that meal, most
+often first. `recent` holds the other foods they logged lately, in any meal.
+Each item is `{"food": CanonicalFood, "servingId", "servingName", "quantity",
+"calories", "consumedGrams", "consumedMilliliters", "useCount",
+"lastUsedAt"}` with the amount logged last time. Pass `food.id`, `servingId`
+and `quantity` to `POST /api/diary/:date/entries` to log it again. Invalid
+query values return `400 INVALID_INPUT`.
+
+```sh
+curl 'http://127.0.0.1:4000/api/foods/usual?mealType=dinner' \
+  -H 'cookie: OPERATOR_SUPPLIED_SESSION_COOKIE'
+```
+
+### `GET /api/foods/cooking-fats`
+
+Authentication: required. Success: `200 {"fats":[…],"warnings":[…]}`. Each
+fat is `{"key", "label", "detail", "food": CanonicalFood, "servingId",
+"servingName", "quantity", "calories", "consumedGrams",
+"consumedMilliliters"}`. The fats are olive oil (1 tsp, 1 tbsp) and butter
+(5 g), read from the nutrition provider once and then stored. Log one as its
+own entry with `POST /api/diary/:date/entries`. When the provider is down and
+the food is not stored yet, the fat is left out and `warnings` has one item.
+
+```sh
+curl http://127.0.0.1:4000/api/foods/cooking-fats \
+  -H 'cookie: OPERATOR_SUPPLIED_SESSION_COOKIE'
+```
+
 ## Diary
 
 Diary dates use `YYYY-MM-DD`; the server derives persisted ownership and local
@@ -433,5 +470,61 @@ unauthenticated returns `401 AUTH_REQUIRED`.
 
 ```sh
 curl -X DELETE http://127.0.0.1:4000/api/diary/entries/OPERATOR_SUPPLIED_ENTRY_UUID \
+  -H 'cookie: OPERATOR_SUPPLIED_SESSION_COOKIE'
+```
+
+### `POST /api/diary/:date/quick-add`
+
+Authentication: required. Body: `clientId` UUID, a number `calories` above 0
+and up to 20000, `mealType`, ISO-8601 UTC-offset `consumedAt`, and optional
+`name` (1 to 80 characters), `proteinGrams`, `carbohydrateGrams` and
+`fatGrams` (numbers from 0 to 2000). Success: `200 {"diary": DiaryDay}` with a
+new `quick_add` entry. `clientId` is idempotent per authenticated user. Invalid
+input returns `400 INVALID_INPUT`.
+
+```sh
+curl -X POST http://127.0.0.1:4000/api/diary/2026-09-08/quick-add \
+  -H 'content-type: application/json' -H 'cookie: OPERATOR_SUPPLIED_SESSION_COOKIE' \
+  -d '{"clientId":"OPERATOR_SUPPLIED_UUID","calories":350,"mealType":"dinner","consumedAt":"2026-09-08T04:00:00.000Z"}'
+```
+
+### `PATCH /api/diary/quick-add/:id`
+
+Authentication: required. Request path: entry UUID. Body: the quick add
+fields without `clientId`. The entry becomes a quick add with those values.
+Success: `200 {"diary": DiaryDay}`. Missing or other-user entries return
+`404 DIARY_ENTRY_NOT_FOUND`.
+
+```sh
+curl -X PATCH http://127.0.0.1:4000/api/diary/quick-add/OPERATOR_SUPPLIED_ENTRY_UUID \
+  -H 'content-type: application/json' -H 'cookie: OPERATOR_SUPPLIED_SESSION_COOKIE' \
+  -d '{"calories":500,"mealType":"lunch","consumedAt":"2026-09-08T04:00:00.000Z"}'
+```
+
+### `POST /api/diary/:date/copy`
+
+Authentication: required. Request path: the day to copy onto. Body: `clientId`
+UUID, `fromDate` (the day to copy from), optional `mealType` to copy one meal,
+and `consumedAt`, which must fall on the path date in the profile timezone.
+Success: `200 {"diary": DiaryDay, "copied": number}`. Entries are copied as
+they were logged, in the same meals. A repeat with the same `clientId` copies
+nothing and returns `"copied":0`. `fromDate` equal to the path date, or a
+`consumedAt` on another day, returns `400 INVALID_INPUT`.
+
+```sh
+curl -X POST http://127.0.0.1:4000/api/diary/2026-09-09/copy \
+  -H 'content-type: application/json' -H 'cookie: OPERATOR_SUPPLIED_SESSION_COOKIE' \
+  -d '{"clientId":"OPERATOR_SUPPLIED_UUID","fromDate":"2026-09-08","mealType":"dinner","consumedAt":"2026-09-09T04:00:00.000Z"}'
+```
+
+### `GET /api/diary/:date/previous-meals`
+
+Authentication: required. Success: `200 {"meals":[…]}`. For each meal type,
+the list names the latest day before the path date that has entries in that
+meal: `{"mealType", "localDate", "entryCount", "calorieTotal", "names"}`. A
+meal with no earlier entries is left out.
+
+```sh
+curl http://127.0.0.1:4000/api/diary/2026-09-09/previous-meals \
   -H 'cookie: OPERATOR_SUPPLIED_SESSION_COOKIE'
 ```

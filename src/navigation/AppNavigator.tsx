@@ -48,7 +48,7 @@ export function AppNavigator() {
       <Stack.Screen name="MainTabs" component={MainTabs} />
       <Stack.Screen name="FoodSearch" component={FoodSearchScreen} options={{ animation: "slide_from_bottom" }} />
       <Stack.Screen name="FoodDetail" component={FoodDetailScreen} />
-      {featureFlags.quickAdd.enabled ? <Stack.Screen name="QuickAdd" component={QuickAddScreen} /> : null}
+      <Stack.Screen name="QuickAdd" component={QuickAddScreen} />
       {featureFlags.mealPhoto.enabled || featureFlags.barcode.enabled || featureFlags.label.enabled || featureFlags.voice.enabled || featureFlags.naturalLanguageAi.enabled ? (
         <Stack.Screen name="AddMeal" component={AddMealScreen} />
       ) : null}

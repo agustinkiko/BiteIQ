@@ -1,19 +1,23 @@
 import { Ionicons } from "@expo/vector-icons";
-import { ReactNode } from "react";
+import { ReactNode, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
 import { AppText } from "@/components/AppText";
+import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { PressableScale, Reveal } from "@/components/motion";
 import { ProgressBar } from "@/components/ProgressBar";
 import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
+import { EstimateBadge } from "@/components/SourceBadge";
 import { WeekStrip } from "@/components/WeekStrip";
 import { waterServingMl } from "@/config/defaults";
 import { featureFlags } from "@/config/features";
 import { colors, dataColors, radius, spacing } from "@/config/theme";
 import { useDayLog } from "@/hooks/useDayLog";
-import { fromDateKey } from "@/services/dates";
+import { createClientId } from "@/repositories/diaryRepository";
+import { formatAmount } from "@/services/amounts";
+import { fromDateKey, shiftDateKey, todayKey } from "@/services/dates";
 import { exerciseCalories, exerciseMinutes, ratio } from "@/services/nutritionMath";
 import { useAppStore } from "@/store/useAppStore";
 import { Meal, MealEntry, MealType } from "@/types/domain";
@@ -24,9 +28,43 @@ const mealSections: MealType[] = ["breakfast", "lunch", "dinner", "snack"];
 export function DiaryScreen({ navigation }: any) {
   const goal = useAppStore((state) => state.goal);
   const addWater = useAppStore((state) => state.addWater);
-  const { date, log, totals, remaining, isLoading, isError, isOffline } = useDayLog();
+  const { date, log, totals, remaining, isLoading, isError, isOffline, copyFrom } = useDayLog();
+  const today = useDayLog(todayKey());
   const burned = exerciseCalories(log);
   const month = fromDateKey(date).toLocaleDateString(undefined, { month: "long" });
+
+  // A past day copies onto today. Today, or a day ahead, takes the day before it.
+  const copy = date < today.date
+    ? { fromDate: date, question: "Copy this day to today?", action: "Copy to today", target: "today", run: today.copyFrom }
+    : { fromDate: shiftDateKey(date, -1), question: "Copy the day before to this day?", action: "Copy the day before", target: "this day", run: copyFrom };
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [copyNotice, setCopyNotice] = useState<string>();
+  // A failed copy keeps its id, so a retry cannot add the same food twice.
+  const copyIds = useRef(new Map<string, string>());
+
+  async function copyDay() {
+    if (copying) return;
+    const key = `${copy.fromDate}>${copy.target === "today" ? today.date : date}`;
+    const clientId = copyIds.current.get(key) ?? createClientId();
+    copyIds.current.set(key, clientId);
+    setCopying(true);
+    setCopyNotice(undefined);
+    try {
+      const copied = await copy.run({ clientId, fromDate: copy.fromDate });
+      copyIds.current.delete(key);
+      setCopyOpen(false);
+      setCopyNotice(
+        copied === 0
+          ? "That day has no food to copy."
+          : `Added ${copied} ${copied === 1 ? "food" : "foods"} to ${copy.target}.`
+      );
+    } catch (error) {
+      setCopyNotice(error instanceof Error ? error.message : "That day was not copied. Try again.");
+    } finally {
+      setCopying(false);
+    }
+  }
 
   function openSearch(mealType: MealType) {
     navigation.navigate("FoodSearch", {
@@ -36,6 +74,10 @@ export function DiaryScreen({ navigation }: any) {
   }
 
   function editEntry(meal: Meal, entry: MealEntry) {
+    if (meal.capturedWith === "quick") {
+      navigation.navigate("QuickAdd", { date, mealType: meal.mealType, mealId: meal.id, entryId: entry.id });
+      return;
+    }
     navigation.navigate("FoodDetail", {
       mode: "edit",
       date,
@@ -55,13 +97,16 @@ export function DiaryScreen({ navigation }: any) {
           <View style={styles.headerIcons}>
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel="Nutrition breakdown"
+              accessibilityLabel="Copy a day"
               hitSlop={10}
-              onPress={() => navigation.navigate("Nutrition", { date })}
+              onPress={() => {
+                setCopyNotice(undefined);
+                setCopyOpen((open) => !open);
+              }}
               style={styles.headerButton}
               pressedScale={0.85}
             >
-              <Ionicons name="pie-chart-outline" size={22} color={colors.ink} />
+              <Ionicons name="copy-outline" size={22} color={colors.ink} />
             </PressableScale>
             {featureFlags.naturalLanguageAi.enabled ? (
               <PressableScale accessibilityRole="button" accessibilityLabel="Ask the assistant" hitSlop={10} onPress={() => navigation.navigate("Assistant")} style={styles.headerButton} pressedScale={0.85}>
@@ -89,13 +134,30 @@ export function DiaryScreen({ navigation }: any) {
         </AppText>
       ) : null}
 
-      <Reveal index={0}>
-        <Card style={styles.summary}>
-          <SummaryFigure value={totals.calories} label="eaten" />
-          <SummaryFigure value={goal.calories + burned} label="target" />
-          {/* Over target is a fact, not a failure: warm grey, never red. */}
-          <SummaryFigure value={Math.abs(remaining)} label={remaining < 0 ? "over" : "left"} color={remaining < 0 ? colors.warning : colors.ink} />
+      {copyOpen ? (
+        <Card style={styles.copyCard}>
+          <AppText weight="700">{copy.question}</AppText>
+          <AppText variant="small" color={colors.muted}>It adds that day's food. Nothing already logged is replaced.</AppText>
+          <Button label={copying ? "Copying…" : copy.action} icon="copy" onPress={copyDay} disabled={copying} />
+          <Button label="Cancel" variant="secondary" onPress={() => setCopyOpen(false)} disabled={copying} />
         </Card>
+      ) : null}
+      {copyNotice ? (
+        <View accessibilityRole="alert" style={styles.notice}>
+          <AppText variant="small">{copyNotice}</AppText>
+        </View>
+      ) : null}
+
+      <Reveal index={0}>
+        <PressableScale accessibilityRole="button" accessibilityLabel="Nutrition breakdown" onPress={() => navigation.navigate("Nutrition", { date })} pressedScale={0.98}>
+          <Card style={styles.summary}>
+            <SummaryFigure value={totals.calories} label="eaten" />
+            <SummaryFigure value={goal.calories + burned} label="target" />
+            {/* Over target is a fact, not a failure: warm grey, never red. */}
+            <SummaryFigure value={Math.abs(remaining)} label={remaining < 0 ? "over" : "left"} color={remaining < 0 ? colors.warning : colors.primary} />
+            <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
+          </Card>
+        </PressableScale>
       </Reveal>
 
       {mealSections.map((mealType, index) => (
@@ -178,15 +240,29 @@ function MealSection({
             <Pressable
               key={entry.id}
               accessibilityRole="button"
-              accessibilityLabel={`${entry.foodItem.name}, ${formatServing(entry)}, ${Math.round(entry.foodItem.nutrition.calories)} kcal`}
+              accessibilityLabel={`${entry.foodItem.name}, ${formatServing(entry)}, ${Math.round(entry.foodItem.nutrition.calories)} kcal${meal.pendingSync ? ", not synced" : ""}`}
+              // An entry that waits for a connection has no server id yet, so it cannot be edited.
+              disabled={meal.pendingSync}
               onPress={() => onEntryPress(meal, entry)}
               style={({ pressed }) => [styles.row, index > 0 ? styles.rowDivider : null, pressed ? styles.rowPressed : null]}
             >
               <View style={styles.rowCopy}>
                 <AppText weight="700" numberOfLines={1}>{entry.foodItem.name}</AppText>
-                <AppText variant="small" color={colors.muted} numberOfLines={1}>
-                  {formatServing(entry)}
-                </AppText>
+                <View style={styles.rowMeta}>
+                  {meal.capturedWith === "quick" ? (
+                    <EstimateBadge />
+                  ) : (
+                    <AppText variant="small" color={colors.muted} numberOfLines={1} style={styles.shrink}>
+                      {formatServing(entry)}
+                    </AppText>
+                  )}
+                  {meal.pendingSync ? (
+                    <View style={styles.waiting}>
+                      <Ionicons name="time-outline" size={14} color={colors.subtle} />
+                      <AppText variant="tiny" color={colors.subtle}>Not synced</AppText>
+                    </View>
+                  ) : null}
+                </View>
               </View>
               {meal.inference ? <Ionicons name="sparkles" size={14} color={colors.primary} /> : null}
               <AppText weight="700">{Math.round(entry.foodItem.nutrition.calories).toLocaleString()}</AppText>
@@ -265,19 +341,8 @@ function WaterSection({
 
 function formatServing(entry: MealEntry) {
   const { quantity, servingSize, brand } = entry.foodItem;
-  const amount = quantity === 1 ? servingSize : scaledAmount(quantity, servingSize) ?? `${formatQuantity(quantity)} × ${servingSize}`;
+  const amount = formatAmount(quantity, servingSize);
   return brand ? `${amount} • ${brand}` : amount;
-}
-
-/** "1.18 × 100 g" reads better as "118 g" when the serving is a plain weight or volume. */
-function scaledAmount(quantity: number, servingSize: string) {
-  const match = /^(\d+(?:\.\d+)?)\s?(g|ml|oz)$/i.exec(servingSize.trim());
-  if (!match) return undefined;
-  return `${formatQuantity(quantity * Number(match[1]))} ${match[2]}`;
-}
-
-function formatQuantity(value: number) {
-  return String(Math.round(value * 100) / 100);
 }
 
 function sectionTitle(mealType: MealType) {
@@ -306,7 +371,29 @@ const styles = StyleSheet.create({
   },
   summary: {
     flexDirection: "row",
+    alignItems: "center",
     paddingVertical: spacing.md
+  },
+  copyCard: {
+    gap: spacing.md
+  },
+  notice: {
+    padding: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceRaised
+  },
+  rowMeta: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm
+  },
+  shrink: {
+    flexShrink: 1
+  },
+  waiting: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs
   },
   figure: {
     flex: 1

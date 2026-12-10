@@ -1,6 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
+import { authClient } from "@/auth/authClient";
 import { AppText } from "@/components/AppText";
 import { Button } from "@/components/Button";
 import { CaloriesHero } from "@/components/CaloriesHero";
@@ -14,7 +17,9 @@ import { waterServingMl } from "@/config/defaults";
 import { DEVELOPMENT_PREVIEW, featureFlags } from "@/config/features";
 import { colors, dataColors, gradients, radius, spacing } from "@/config/theme";
 import { useDayLog } from "@/hooks/useDayLog";
-import { fromDateKey, todayKey } from "@/services/dates";
+import { PreviousMeal, createClientId, diaryRepository } from "@/repositories/diaryRepository";
+import { mealWord } from "@/services/amounts";
+import { daysBetween, fromDateKey, todayKey } from "@/services/dates";
 import { exerciseCalories, exerciseMinutes, ratio } from "@/services/nutritionMath";
 import { useAppStore } from "@/store/useAppStore";
 import { CaptureMode, Meal, MealType } from "@/types/domain";
@@ -26,13 +31,46 @@ const mealSlots: { type: MealType; label: string }[] = [
   { type: "snack", label: "Snacks" }
 ];
 
-/** Today, after the Penpot boards E1 (empty day), H3 and B2 (with logs). Always shows today. */
+/** Today, after the Penpot boards E1 (empty day), B2 (with logs) and E3 (offline). Always shows today. */
 export function HomeScreen({ navigation }: any) {
   const goal = useAppStore((state) => state.goal);
   const addWater = useAppStore((state) => state.addWater);
-  const { date, log, totals, isLoading, isError, isOffline } = useDayLog(todayKey());
+  const userId = authClient.useSession().data?.user.id;
+  const { date, log, totals, isLoading, isError, isOffline, pendingCount, copyFrom } = useDayLog(todayKey());
   const burned = exerciseCalories(log);
   const logged = log.meals.some((meal) => meal.entries.length > 0);
+  const [repeating, setRepeating] = useState<MealType>();
+  const [notice, setNotice] = useState<string>();
+
+  const previousMeals = useQuery({
+    // Under "diary" and the user id, so sign-out clears it with the diary.
+    queryKey: ["diary", userId, "previous-meals", date],
+    enabled: Boolean(userId),
+    queryFn: ({ signal }) => diaryRepository.previousMeals(date, signal)
+  });
+  const previous: PreviousMeal[] = previousMeals.data ?? [];
+  // Today stays mounted behind the other tabs. Food logged for an earlier day on the Diary tab must show here on return.
+  const refetchPrevious = previousMeals.refetch;
+  useEffect(() => navigation.addListener("focus", () => void refetchPrevious()), [navigation, refetchPrevious]);
+
+  // A failed repeat keeps its id, so the next tap retries it and cannot add the meal twice.
+  const repeatIds = useRef(new Map<MealType, string>());
+  async function repeat(previous: PreviousMeal) {
+    if (repeating) return;
+    const clientId = repeatIds.current.get(previous.mealType) ?? createClientId();
+    repeatIds.current.set(previous.mealType, clientId);
+    setRepeating(previous.mealType);
+    setNotice(undefined);
+    try {
+      const copied = await copyFrom({ clientId, fromDate: previous.localDate, mealType: previous.mealType });
+      repeatIds.current.delete(previous.mealType);
+      setNotice(`Added ${copied} ${copied === 1 ? "food" : "foods"} to ${mealWord(previous.mealType)}.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "That meal was not copied. Try again.");
+    } finally {
+      setRepeating(undefined);
+    }
+  }
 
   function openSearch(mealType: MealType) {
     navigation.navigate("FoodSearch", { mealType, date });
@@ -49,7 +87,15 @@ export function HomeScreen({ navigation }: any) {
       </Reveal>
 
       <Reveal index={1}>
-        <CaloriesHero eaten={totals.calories} target={goal.calories + burned} />
+        <CaloriesHero
+          eaten={totals.calories}
+          target={goal.calories + burned}
+          macros={[
+            { label: "Protein", value: totals.proteinGrams, target: goal.proteinGrams },
+            { label: "Carbs", value: totals.carbGrams, target: goal.carbGrams },
+            { label: "Fat", value: totals.fatGrams, target: goal.fatGrams }
+          ]}
+        />
       </Reveal>
 
       {isLoading ? (
@@ -57,10 +103,26 @@ export function HomeScreen({ navigation }: any) {
           <ActivityIndicator color={colors.primary} size="small" />
           <AppText variant="small" color={colors.muted}>Loading your day…</AppText>
         </View>
-      ) : isOffline ? (
-        <Notice icon="cloud-offline-outline" message="You're offline. Your saved days are still here." />
+      ) : isOffline || pendingCount > 0 ? (
+        <View accessibilityRole="alert" style={styles.offline}>
+          <Ionicons name="cloud-offline-outline" size={22} color={colors.successDeep} />
+          <View style={styles.flex}>
+            <AppText weight="700" color={colors.successDeep}>You're offline</AppText>
+            <AppText variant="small">
+              {pendingCount > 0
+                ? `${pendingCount} ${pendingCount === 1 ? "entry" : "entries"} will sync when you're back`
+                : "Your saved days are still here."}
+            </AppText>
+          </View>
+        </View>
       ) : isError ? (
         <Notice icon="alert-circle-outline" message="Your diary didn't load. Try again in a moment." />
+      ) : null}
+
+      {notice ? (
+        <View accessibilityRole="alert" style={styles.notice}>
+          <AppText variant="small" style={styles.flex}>{notice}</AppText>
+        </View>
       ) : null}
 
       {!logged && !isLoading ? (
@@ -72,22 +134,24 @@ export function HomeScreen({ navigation }: any) {
               Log anything you've eaten today. Rough is fine; you can fix it later.
             </AppText>
             <Button label="Log food" icon="add" onPress={() => openSearch(mealTypeForNow())} style={styles.stretch} />
-            {featureFlags.quickAdd.enabled ? (
-              <Pressable accessibilityRole="button" hitSlop={8} onPress={() => navigation.navigate("QuickAdd", { date, mealType: mealTypeForNow() })}>
-                <AppText weight="700" color={colors.primary}>Quick add calories</AppText>
-              </Pressable>
-            ) : null}
+            <Pressable accessibilityRole="button" hitSlop={8} onPress={() => navigation.navigate("QuickAdd", { date, mealType: mealTypeForNow() })}>
+              <AppText weight="700" color={colors.primary}>Quick add calories</AppText>
+            </Pressable>
           </Card>
         </Reveal>
       ) : null}
 
-      {logged ? (
-        <Reveal index={2}>
-          <Card style={styles.macros}>
-            <MacroBar label="Protein" value={totals.proteinGrams} target={goal.proteinGrams} color={dataColors.protein} />
-            <MacroBar label="Carbs" value={totals.carbGrams} target={goal.carbGrams} color={dataColors.carbs} />
-            <MacroBar label="Fat" value={totals.fatGrams} target={goal.fatGrams} color={dataColors.fat} />
-          </Card>
+      {!logged && !isLoading ? (
+        <Reveal index={3}>
+          <View style={styles.tip}>
+            <Ionicons name="sparkles" size={18} color={colors.success} />
+            <View style={styles.flex}>
+              <AppText weight="700">After a few days</AppText>
+              <AppText variant="small" color={colors.muted}>
+                Your usual foods move to the top, and one tap on + logs your normal portion.
+              </AppText>
+            </View>
+          </View>
         </Reveal>
       ) : null}
 
@@ -99,6 +163,10 @@ export function HomeScreen({ navigation }: any) {
                 label={slot.label}
                 meals={log.meals.filter((meal) => meal.mealType === slot.type)}
                 onPress={() => openSearch(slot.type)}
+                previous={previous.find((meal) => meal.mealType === slot.type)}
+                today={date}
+                repeating={repeating === slot.type}
+                onRepeat={repeat}
               />
             </Reveal>
           ))}
@@ -164,9 +232,27 @@ function mealTypeForNow(): MealType {
   return "snack";
 }
 
-function MealCard({ label, meals, onPress }: { label: string; meals: Meal[]; onPress: () => void }) {
+function MealCard({
+  label,
+  meals,
+  onPress,
+  previous,
+  today,
+  repeating,
+  onRepeat
+}: {
+  label: string;
+  meals: Meal[];
+  onPress: () => void;
+  /** The last earlier day that has this meal. An empty meal offers to repeat it. */
+  previous?: PreviousMeal;
+  today: string;
+  repeating: boolean;
+  onRepeat: (previous: PreviousMeal) => void;
+}) {
   const entries = meals.flatMap((meal) => meal.entries);
   const calories = entries.reduce((sum, entry) => sum + entry.foodItem.nutrition.calories, 0);
+  const waiting = meals.some((meal) => meal.pendingSync);
   return (
     <PressableScale accessibilityRole="button" accessibilityLabel={`${label}, add food`} onPress={onPress} pressedScale={0.98}>
       <Card style={styles.mealCard}>
@@ -176,24 +262,43 @@ function MealCard({ label, meals, onPress }: { label: string; meals: Meal[]; onP
             {entries.length ? entries.map((entry) => entry.foodItem.name).join(", ") : "Not logged yet"}
           </AppText>
         </View>
-        {entries.length ? <AppText weight="700">{Math.round(calories).toLocaleString("en-US")} kcal</AppText> : null}
+        {entries.length ? (
+          <View style={styles.mealEnd}>
+            <AppText weight="700">{Math.round(calories).toLocaleString("en-US")} kcal</AppText>
+            {waiting ? (
+              <View style={styles.waiting}>
+                <Ionicons name="time-outline" size={14} color={colors.subtle} />
+                <AppText variant="tiny" color={colors.subtle}>Not synced</AppText>
+              </View>
+            ) : null}
+          </View>
+        ) : previous ? (
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={`${repeatLabel(previous.localDate, today)} ${label.toLowerCase()}: ${previous.names.join(", ")}`}
+            disabled={repeating}
+            onPress={() => onRepeat(previous)}
+            style={styles.repeat}
+            pressedScale={0.96}
+          >
+            {repeating ? <ActivityIndicator color={colors.primaryDeep} size="small" /> : <Ionicons name="repeat" size={16} color={colors.primaryDeep} />}
+            <AppText variant="small" weight="700" color={colors.primaryDeep}>{repeatLabel(previous.localDate, today)}</AppText>
+          </PressableScale>
+        ) : null}
       </Card>
     </PressableScale>
   );
 }
 
-function MacroBar({ label, value, target, color }: { label: string; value: number; target: number; color: string }) {
-  return (
-    <View style={styles.macro}>
-      <View style={styles.rowBetween}>
-        <AppText variant="small" weight="700">{label}</AppText>
-        <AppText variant="small" color={colors.muted}>
-          {Math.round(value)} / {Math.round(target)} g
-        </AppText>
-      </View>
-      <ProgressBar value={ratio(value, target)} color={color} height={6} />
-    </View>
-  );
+/** "Repeat yesterday's", "Repeat Monday's" within the last week, or "Repeat Nov 24's". */
+function repeatLabel(fromDate: string, today: string): string {
+  const daysAgo = daysBetween(fromDate, today);
+  if (daysAgo === 1) return "Repeat yesterday's";
+  const day = fromDateKey(fromDate);
+  const name = daysAgo < 7
+    ? day.toLocaleDateString("en-US", { weekday: "long" })
+    : day.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return `Repeat ${name}'s`;
 }
 
 function Notice({ icon, message }: { icon: keyof typeof Ionicons.glyphMap; message: string }) {
@@ -233,8 +338,19 @@ const styles = StyleSheet.create({
   notice: { flexDirection: "row", alignItems: "center", gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceRaised },
   empty: { alignItems: "center", gap: spacing.md, paddingVertical: spacing.xxl, paddingHorizontal: spacing.xl },
   emptyMark: { width: 72, height: 72, borderRadius: 36, marginBottom: spacing.sm },
-  macros: { gap: spacing.md },
-  macro: { gap: spacing.xs },
+  offline: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.lg, borderRadius: radius.lg, backgroundColor: colors.successSoft },
+  tip: { flexDirection: "row", gap: spacing.md, padding: spacing.lg, borderRadius: radius.lg, backgroundColor: colors.surfaceRaised },
+  mealEnd: { alignItems: "flex-end", gap: 2 },
+  waiting: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
+  repeat: {
+    minHeight: 36,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.chip,
+    backgroundColor: colors.primarySoft
+  },
   meals: { gap: spacing.md },
   mealCard: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md },

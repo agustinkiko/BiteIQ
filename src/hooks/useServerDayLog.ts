@@ -7,12 +7,15 @@ import { clearUserSessionData } from "@/auth/sessionCleanup";
 import {
   DiaryDay,
   DiaryEntryValues,
+  QuickAddValues,
   createClientId,
   diaryRepository
 } from "@/repositories/diaryRepository";
 import { emptyNutrition } from "@/services/nutritionMath";
 import { useAppStore } from "@/store/useAppStore";
 import {
+  OfflineCreate,
+  PendingPreview,
   captureUserSessionEpoch,
   isUserSessionEpochCurrent,
   useOfflineStore
@@ -27,17 +30,25 @@ import {
 } from "@/types/domain";
 
 export const OFFLINE_EDIT_MESSAGE = "Reconnect to edit or delete this entry.";
+export const OFFLINE_COPY_MESSAGE = "Reconnect to copy food from another day.";
 export const OFFLINE_SYNC_INTERVAL_MS = 5_000;
 
 export class OfflineDiaryMutationError extends Error {
-  constructor() {
-    super(OFFLINE_EDIT_MESSAGE);
+  constructor(message: string = OFFLINE_EDIT_MESSAGE) {
+    super(message);
     this.name = "OfflineDiaryMutationError";
   }
 }
 
-type CreateSelection = FoodSelection & { mealType: MealType };
+type CreateSelection = FoodSelection & {
+  mealType: MealType;
+  /** Pass the same id again to retry a create without adding a second entry. */
+  clientId?: string;
+};
 type UpdateSelection = FoodSelection & { mealType: MealType };
+export type QuickAddInput = Omit<QuickAddValues, "consumedAt">;
+
+const NO_QUEUED_CREATES: OfflineCreate[] = [];
 
 export function useServerDayLog(date: string) {
   const session = authClient.useSession();
@@ -47,6 +58,9 @@ export function useServerDayLog(date: string) {
   const hasOfflineHydrated = useOfflineStore((state) => state.hasHydrated);
   const cachedDay = useOfflineStore((state) =>
     userId ? state.cachedDays[userId]?.[date] : undefined
+  );
+  const queuedCreates = useOfflineStore((state) =>
+    (userId ? state.createsByUser[userId] : undefined) ?? NO_QUEUED_CREATES
   );
 
   const queryKey = ["diary", userId, date] as const;
@@ -77,12 +91,13 @@ export function useServerDayLog(date: string) {
     useOfflineStore.getState().cacheDay(userId, day);
   }
 
-  async function createEntry(selection: CreateSelection) {
+  /** `preview` is what the entry shows as on this device if it has to wait for a connection. */
+  async function createEntry(selection: CreateSelection, preview?: PendingPreview) {
     if (!userId) throw new Error("Sign in to add food.");
     const sessionEpoch = captureUserSessionEpoch(userId);
     const input = {
       ...selection,
-      clientId: createClientId(),
+      clientId: selection.clientId ?? createClientId(),
       consumedAt: noonInTimeZone(date, timezone)
     };
 
@@ -93,8 +108,74 @@ export function useServerDayLog(date: string) {
     } catch (error) {
       if (!isUserSessionEpochCurrent(userId, sessionEpoch)) throw error;
       if (!isOfflineError(error)) throw error;
-      useOfflineStore.getState().enqueueCreate(userId, date, input);
+      if (!isQueued(userId, input.clientId)) {
+        useOfflineStore.getState().enqueueCreate(userId, date, input, preview);
+      }
       return { queued: true as const };
+    }
+  }
+
+  async function createQuickAdd(values: QuickAddInput) {
+    if (!userId) throw new Error("Sign in to add food.");
+    const sessionEpoch = captureUserSessionEpoch(userId);
+    const input = {
+      ...values,
+      clientId: createClientId(),
+      consumedAt: noonInTimeZone(date, timezone)
+    };
+
+    try {
+      const day = await diaryRepository.createQuickAdd(date, input);
+      replaceDay(day, sessionEpoch);
+      return { queued: false as const, day };
+    } catch (error) {
+      if (!isUserSessionEpochCurrent(userId, sessionEpoch)) throw error;
+      if (!isOfflineError(error)) throw error;
+      useOfflineStore.getState().enqueueQuickAdd(userId, date, input, {
+        name: values.name ?? QUICK_ADD_NAME,
+        detail: ESTIMATE_LABEL,
+        calories: values.calories,
+        proteinGrams: values.proteinGrams,
+        carbGrams: values.carbohydrateGrams,
+        fatGrams: values.fatGrams
+      });
+      return { queued: true as const };
+    }
+  }
+
+  async function updateQuickAdd(entryId: string, values: QuickAddInput) {
+    if (!userId) throw new Error("Sign in to edit food.");
+    const sessionEpoch = captureUserSessionEpoch(userId);
+    try {
+      const day = await diaryRepository.updateQuickAdd(entryId, {
+        ...values,
+        consumedAt: noonInTimeZone(date, timezone)
+      });
+      if (day) replaceDay(day, sessionEpoch);
+      return day;
+    } catch (error) {
+      if (isOfflineError(error)) throw new OfflineDiaryMutationError();
+      throw error;
+    }
+  }
+
+  /**
+   * Copies another day, or one meal of it, onto this day. Pass the same
+   * `clientId` again to retry: the server then adds nothing twice.
+   */
+  async function copyFrom(source: { clientId: string; fromDate: string; mealType?: MealType }) {
+    if (!userId) throw new Error("Sign in to copy food.");
+    const sessionEpoch = captureUserSessionEpoch(userId);
+    try {
+      const result = await diaryRepository.copyDay(date, {
+        ...source,
+        consumedAt: noonInTimeZone(date, timezone)
+      });
+      replaceDay(result.diary, sessionEpoch);
+      return result.copied;
+    } catch (error) {
+      if (isOfflineError(error)) throw new OfflineDiaryMutationError(OFFLINE_COPY_MESSAGE);
+      throw error;
     }
   }
 
@@ -128,19 +209,88 @@ export function useServerDayLog(date: string) {
     }
   }
 
-  const day = query.data ?? cachedDay;
+  const day: DiaryDay | undefined = query.data ?? cachedDay;
+  // An entry stays queued until its create succeeds. If the day already holds
+  // it (the server answered but the queue was not trimmed yet), show it once.
+  const savedClientIds = new Set((day?.entries ?? []).map((entry) => entry.clientId));
+  const pending = queuedCreates.filter(
+    (queued) => queued.date === date && queued.preview && !savedClientIds.has(queued.clientId)
+  );
+  const serverLog = mapDiaryDayToLog(day, date);
 
   return {
     ...query,
     userId,
     date,
     day,
-    log: mapDiaryDayToLog(day, date),
-    totals: mapDiarySummary(day),
+    log: { ...serverLog, meals: [...serverLog.meals, ...pending.map(mapPendingCreate)] },
+    totals: addPendingTotals(mapDiarySummary(day), pending),
+    pendingCount: pending.length,
     isOffline: query.isError && Boolean(day),
     createEntry,
+    createQuickAdd,
     updateEntry,
-    deleteEntry
+    updateQuickAdd,
+    deleteEntry,
+    copyFrom
+  };
+}
+
+export const QUICK_ADD_NAME = "Quick add";
+export const ESTIMATE_LABEL = "Estimate";
+
+function isQueued(userId: string, clientId: string): boolean {
+  return (useOfflineStore.getState().createsByUser[userId] ?? []).some(
+    (queued) => queued.clientId === clientId
+  );
+}
+
+function mapPendingCreate(queued: OfflineCreate): Meal {
+  const preview = queued.preview ?? { name: "Food", calories: 0 };
+  const quickAdd = queued.kind === "quick_add";
+  const provenance: ProvenanceSource[] = [quickAdd ? "manual_entry" : "nutrition_database"];
+  const id = `pending:${queued.clientId}`;
+  return {
+    id,
+    title: preview.name,
+    mealType: queued.input.mealType,
+    capturedWith: quickAdd ? "quick" : "search",
+    capturedAt: queued.input.consumedAt,
+    pendingSync: true,
+    entries: [
+      {
+        id,
+        userEdited: false,
+        foodItem: {
+          id,
+          name: preview.name,
+          servingSize: preview.detail ?? "",
+          quantity: 1,
+          nutrition: {
+            calories: preview.calories,
+            proteinGrams: preview.proteinGrams ?? 0,
+            carbGrams: preview.carbGrams ?? 0,
+            fatGrams: preview.fatGrams ?? 0,
+            provenance
+          },
+          confidence: 1,
+          provenance
+        }
+      }
+    ]
+  };
+}
+
+function addPendingTotals(totals: NutritionEstimate, pending: OfflineCreate[]): NutritionEstimate {
+  if (pending.length === 0) return totals;
+  const sum = (pick: (preview: PendingPreview) => number | undefined) =>
+    pending.reduce((total, queued) => total + ((queued.preview && pick(queued.preview)) ?? 0), 0);
+  return {
+    ...totals,
+    calories: totals.calories + sum((preview) => preview.calories),
+    proteinGrams: totals.proteinGrams + sum((preview) => preview.proteinGrams),
+    carbGrams: totals.carbGrams + sum((preview) => preview.carbGrams),
+    fatGrams: totals.fatGrams + sum((preview) => preview.fatGrams)
   };
 }
 
@@ -222,7 +372,8 @@ export function mapDiarySummary(day: DiaryDay | undefined): NutritionEstimate {
 }
 
 function mapDiaryEntry(entry: DiaryDay["entries"][number]): Meal {
-  const provenance: ProvenanceSource[] = ["nutrition_database"];
+  const quickAdd = entry.kind === "quick_add";
+  const provenance: ProvenanceSource[] = [quickAdd ? "manual_entry" : "nutrition_database"];
   const nutrition: NutritionEstimate = {
     calories: finiteNumber(entry.calorieSnapshot),
     proteinGrams: nutrientAmount(entry.nutrientSnapshot, "protein"),
@@ -241,7 +392,7 @@ function mapDiaryEntry(entry: DiaryDay["entries"][number]): Meal {
     id: entry.id,
     title: entry.foodNameSnapshot,
     mealType: entry.mealType,
-    capturedWith: "search",
+    capturedWith: quickAdd ? "quick" : "search",
     capturedAt: entry.consumedAt,
     entries: [
       {
@@ -251,11 +402,15 @@ function mapDiaryEntry(entry: DiaryDay["entries"][number]): Meal {
           id: entry.id,
           name: entry.foodNameSnapshot,
           ...(entry.brandSnapshot ? { brand: entry.brandSnapshot } : {}),
-          servingSize: entry.servingSnapshot.name,
-          quantity: finiteNumber(entry.quantity),
-          ...(entry.consumedGrams ? { grams: finiteNumber(entry.consumedGrams) } : {}),
-          ...(entry.foodId ? { sourceFoodId: entry.foodId } : {}),
-          servingId: entry.servingSnapshot.id,
+          ...(entry.kind === "quick_add"
+            ? { servingSize: ESTIMATE_LABEL, quantity: 1 }
+            : {
+                servingSize: entry.servingSnapshot.name,
+                quantity: finiteNumber(entry.quantity),
+                ...(entry.consumedGrams ? { grams: finiteNumber(entry.consumedGrams) } : {}),
+                ...(entry.foodId ? { sourceFoodId: entry.foodId } : {}),
+                servingId: entry.servingSnapshot.id
+              }),
           nutrition,
           confidence: 1,
           provenance

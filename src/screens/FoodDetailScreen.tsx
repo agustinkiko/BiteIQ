@@ -1,36 +1,50 @@
-import { Ionicons } from "@expo/vector-icons";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { LinearGradient } from "expo-linear-gradient";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from "react-native";
 
+import { authClient } from "@/auth/authClient";
 import { AppText } from "@/components/AppText";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
-import { PressableScale, Reveal } from "@/components/motion";
-import { Ring } from "@/components/Ring";
+import { Overline } from "@/components/Overline";
 import { Screen } from "@/components/Screen";
-import { ScreenHeader } from "@/components/ScreenHeader";
+import { ScreenTitle } from "@/components/ScreenTitle";
 import { Segmented } from "@/components/Segmented";
-import { TextField } from "@/components/TextField";
-import { colors, dataColors, elevation, fonts, radius, spacing } from "@/config/theme";
+import { SourceBadge } from "@/components/SourceBadge";
+import { noBrowserOutline } from "@/components/TextField";
+import { colors, dataColors, displayFont, radius, spacing } from "@/config/theme";
 import { useDayLog } from "@/hooks/useDayLog";
-import { foodRepository } from "@/repositories/foodRepository";
-import { sourceLabels } from "@/services/food/foodSources";
+import { createClientId } from "@/repositories/diaryRepository";
+import { CookingFat, foodRepository } from "@/repositories/foodRepository";
+import { formatAmount, formatNumber, mealWord } from "@/services/amounts";
 import { resolveFood } from "@/services/food/resolveFood";
-import { buildDatabaseMeal, previewNutrition, reprice } from "@/services/foodEntry";
-import { canonicalFoodSelection, foodQualityLabel, isDevelopmentFood } from "@/services/foodSearch";
-import { macroSplit } from "@/services/nutritionMath";
+import { buildDatabaseMeal, findServing, previewNutrition, reprice } from "@/services/foodEntry";
+import { isDevelopmentFood } from "@/services/foodSearch";
 import { useAppStore } from "@/store/useAppStore";
-import { MealType, NutritionEstimate } from "@/types/domain";
+import { DatabaseFood, MealType, NutritionEstimate, ServingOption } from "@/types/domain";
 import { RootStackParamList } from "@/types/navigation";
 
 type Props = NativeStackScreenProps<RootStackParamList, "FoodDetail">;
 
 const mealTypes: MealType[] = ["breakfast", "lunch", "dinner", "snack"];
 
+/**
+ * One way to measure a food. "g" and "ml" count in that unit; every other
+ * unit counts servings, such as "cup" or "breast".
+ */
+type Unit = {
+  servingId: string;
+  /** The chip label: "g", "ml", "cup". */
+  name: string;
+  /** How many of this unit make one serving: 100 for the "100 g" serving, 1 for "1 cup". */
+  perServing: number;
+};
+
+/** Portion (Penpot B4): the amount, what it was cooked with, then add or save. */
 export function FoodDetailScreen({ navigation, route }: Props) {
   const { mode, date, mealId, entryId } = route.params;
+  const userId = authClient.useSession().data?.user.id;
   const addMeal = useAppStore((state) => state.addMeal);
   const recordFoodUse = useAppStore((state) => state.recordFoodUse);
   const cacheFood = useAppStore((state) => state.cacheFood);
@@ -39,36 +53,34 @@ export function FoodDetailScreen({ navigation, route }: Props) {
     ? day.log.meals.find((item) => item.id === mealId)?.entries.find((item) => item.id === entryId)
     : undefined;
 
-  // In edit mode the food identity comes from the logged entry, not the route.
-  const initialFood = useRef(resolveFood(route.params.foodId || existing?.foodItem.sourceFoodId));
+  // In edit mode the food comes from the logged entry when the route has no id.
+  const foodId = route.params.foodId || existing?.foodItem.sourceFoodId;
+  const initialFood = useRef(resolveFood(foodId));
   const [food, setFood] = useState(initialFood.current);
   const [detailState, setDetailState] = useState<"loading" | "ready" | "error">(
     mode === "add" && !initialFood.current ? "loading" : "ready"
   );
 
-  const [servingId, setServingId] = useState(existing?.foodItem.servingId || food?.servings[0]?.id);
-  const [quantityText, setQuantityText] = useState(String(existing?.foodItem.quantity ?? 1));
+  const [unit, setUnit] = useState<Unit>();
+  const [amountText, setAmountText] = useState("1");
   const [mealType, setMealType] = useState<MealType>(route.params.mealType);
-  const initializedEntryId = useRef<string>();
-  const mutationPending = useRef(false);
+  const [fatKey, setFatKey] = useState<string>();
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
-  const [isQueued, setIsQueued] = useState(false);
   const [deleteConfirmation, setDeleteConfirmation] = useState(false);
-
-  const quantity = parseQuantity(quantityText);
+  const mutationPending = useRef(false);
+  // The same ids go out on a retry, so a second tap never logs the food twice.
+  const clientIds = useRef({ food: createClientId(), fat: createClientId() });
 
   useEffect(() => {
-    if (!route.params.foodId || (initialFood.current && isDevelopmentFood(initialFood.current))) return;
+    if (!foodId || (initialFood.current && isDevelopmentFood(initialFood.current))) return;
 
     const controller = new AbortController();
-    if (!initialFood.current) setDetailState("loading");
     foodRepository
-      .get(route.params.foodId, controller.signal)
+      .get(foodId, controller.signal)
       .then((loadedFood) => {
         if (controller.signal.aborted) return;
         setFood(loadedFood);
-        setServingId((current) => current || loadedFood.servings[0]?.id);
         cacheFood(loadedFood);
         setDetailState("ready");
       })
@@ -78,74 +90,84 @@ export function FoodDetailScreen({ navigation, route }: Props) {
       });
 
     return () => controller.abort();
-  }, [cacheFood, mode, route.params.foodId]);
+  }, [cacheFood, mode, foodId]);
 
+  // Set the amount once: from the logged entry, from a usual portion, or one default serving.
+  const startingServingId = existing ? existing.foodItem.servingId : route.params.servingId;
+  const startingQuantity = existing ? existing.foodItem.quantity : route.params.quantity ?? 1;
+  const waitingForEntry = mode === "edit" && !existing;
+  const amountSet = useRef(false);
   useEffect(() => {
-    if (mode !== "edit" || !existing || initializedEntryId.current === existing.id) return;
-    initializedEntryId.current = existing.id;
-    setServingId(existing.foodItem.servingId || food?.servings[0]?.id);
-    setQuantityText(String(existing.foodItem.quantity));
-  }, [existing, food, mode]);
+    if (amountSet.current || !food || waitingForEntry) return;
+    amountSet.current = true;
+    const serving = findServing(food, startingServingId);
+    const own = unitOf(serving);
+    setUnit(unitsOf(food).find((option) => option.name === own.name) ?? own);
+    setAmountText(formatNumber(startingQuantity * own.perServing));
+  }, [food, startingServingId, startingQuantity, waitingForEntry]);
+
+  const cookingFats = useQuery({
+    // Under "diary" and the user id, so sign-out clears it with the diary.
+    queryKey: ["diary", userId, "cooking-fats"],
+    enabled: Boolean(userId) && mode === "add",
+    staleTime: 60 * 60 * 1000,
+    queryFn: ({ signal }) => foodRepository.cookingFats(signal)
+  });
+  const fats: CookingFat[] = cookingFats.data ?? [];
+  const fat = fats.find((option) => option.key === fatKey);
+
+  const amount = parseAmount(amountText);
+  const quantity = unit ? roundTo(amount / unit.perServing, 4) : amount;
+  const units = useMemo(() => (food ? unitsOf(food) : []), [food]);
 
   const nutrition: NutritionEstimate | undefined = useMemo(() => {
-    if (food) return previewNutrition(food, servingId, quantity);
+    if (food) return previewNutrition(food, unit?.servingId, quantity);
     if (!existing) return undefined;
-    // Foods with no database source (AI capture, quick add) scale off the
-    // amounts already stored on the entry.
+    // An entry whose food is gone scales off the amounts stored on the entry.
     return reprice(existing.foodItem, undefined, undefined, quantity).nutrition;
-  }, [food, servingId, quantity, existing]);
+  }, [food, unit, quantity, existing]);
 
-  if (detailState === "loading") {
+  if (detailState === "loading" || (waitingForEntry && day.isLoading)) {
     return (
       <Screen>
-        <ScreenHeader title="Food details" onBack={() => navigation.goBack()} />
+        <ScreenTitle title="Portion" onBack={() => navigation.goBack()} />
         <View style={styles.stateBox}>
           <ActivityIndicator color={colors.primary} />
-          <AppText color={colors.muted}>Loading food details…</AppText>
+          <AppText color={colors.muted}>Loading this food…</AppText>
         </View>
       </Screen>
     );
   }
 
-  if (detailState === "error") {
+  if (detailState === "error" || !nutrition) {
     return (
-      <Screen>
-        <ScreenHeader title="Food not found" onBack={() => navigation.goBack()} />
-        <AppText color={colors.muted}>That food could not be loaded. Search again.</AppText>
-      </Screen>
-    );
-  }
-
-  if (mode === "edit" && day.isLoading && !existing) {
-    return (
-      <Screen>
-        <ScreenHeader title="Food details" onBack={() => navigation.goBack()} />
-        <View style={styles.stateBox}>
-          <ActivityIndicator color={colors.primary} />
-          <AppText color={colors.muted}>Loading diary entry…</AppText>
-        </View>
-      </Screen>
-    );
-  }
-
-  if (!nutrition) {
-    return (
-      <Screen>
-        <ScreenHeader title="Food not found" onBack={() => navigation.goBack()} />
-        <AppText color={colors.muted}>This entry is no longer in the diary.</AppText>
+      <Screen contentStyle={styles.screen}>
+        <ScreenTitle title="Food not found" onBack={() => navigation.goBack()} />
+        <AppText color={colors.muted}>
+          {detailState === "error" ? "That food did not load. Go back and search again." : "This entry is no longer in the diary."}
+        </AppText>
       </Screen>
     );
   }
 
   const title = food?.name || existing?.foodItem.name || "Food";
   const brand = food?.brand || existing?.foodItem.brand;
-  const split = macroSplit(nutrition);
+  const totalCalories = Math.round(nutrition.calories) + (fat ? Math.round(fat.calories) : 0);
+
+  function changeUnit(next: Unit) {
+    if (!food || !unit || next.name === unit.name) return;
+    // Keep the same amount of food: 1 cup becomes 158 g, not 1 g.
+    const weight = (amount / unit.perServing) * findServing(food, unit.servingId).grams;
+    const converted = (weight / findServing(food, next.servingId).grams) * next.perServing;
+    setUnit(next);
+    setAmountText(formatNumber(converted >= 10 ? Math.round(converted) : converted));
+  }
 
   async function save() {
-    if (mutationPending.current || isQueued) return;
+    if (mutationPending.current) return;
     setSaveError(undefined);
-    if (quantity <= 0) {
-      setSaveError("Number of servings must be greater than zero.");
+    if (amount <= 0) {
+      setSaveError("Enter an amount greater than zero.");
       return;
     }
 
@@ -154,39 +176,51 @@ export function FoodDetailScreen({ navigation, route }: Props) {
     try {
       if (mode === "add" && food) {
         if (isDevelopmentFood(food)) {
-          addMeal(buildDatabaseMeal(food, servingId, quantity, mealType, date), date);
+          addMeal(buildDatabaseMeal(food, unit?.servingId, quantity, mealType, date), date);
           recordFoodUse(food.id);
           navigation.goBack();
           return;
         }
-
-        const selectedServingId = servingId || food.servings[0]?.id;
-        if (!selectedServingId) {
-          setSaveError("Choose a serving before adding this food.");
+        if (!unit) {
+          setSaveError("Choose a unit before you add this food.");
           return;
         }
-        const result = await day.createEntry({
-          ...canonicalFoodSelection(food.id, selectedServingId, quantity),
-          mealType
-        });
-        if (result.queued) {
-          setIsQueued(true);
-        } else {
-          navigation.navigate("MainTabs", { screen: "Diary" });
+        await day.createEntry(
+          { foodId: food.id, servingId: unit.servingId, quantity, mealType, clientId: clientIds.current.food },
+          {
+            name: food.name,
+            detail: formatAmount(quantity, findServing(food, unit.servingId).label),
+            calories: nutrition?.calories ?? 0,
+            proteinGrams: nutrition?.proteinGrams,
+            carbGrams: nutrition?.carbGrams,
+            fatGrams: nutrition?.fatGrams
+          }
+        );
+        if (fat) {
+          try {
+            await day.createEntry(
+              { foodId: fat.food.id, servingId: fat.servingId, quantity: fat.quantity, mealType, clientId: clientIds.current.fat },
+              { name: fat.food.name, detail: fat.detail, calories: fat.calories, ...fatMacros(fat) }
+            );
+          } catch {
+            setSaveError(`${food.name} is in your diary. The ${fat.detail} was not added. Try again.`);
+            return;
+          }
         }
+        // Back to the tab the person came from. An entry saved offline shows there as "Not synced".
+        navigation.navigate("MainTabs");
         return;
       }
 
       if (mode === "edit" && existing && entryId) {
-        const foodId = existing.foodItem.sourceFoodId;
-        const selectedServingId = servingId || existing.foodItem.servingId;
-        if (!foodId || !selectedServingId) {
-          setSaveError("That food is no longer available. Search again.");
+        const servingId = unit?.servingId || existing.foodItem.servingId;
+        if (!existing.foodItem.sourceFoodId || !servingId) {
+          setSaveError("That food is no longer available. Delete this entry and add it again.");
           return;
         }
         const updatedDay = await day.updateEntry(entryId, {
-          foodId,
-          servingId: selectedServingId,
+          foodId: existing.foodItem.sourceFoodId,
+          servingId,
           quantity,
           mealType
         });
@@ -194,7 +228,7 @@ export function FoodDetailScreen({ navigation, route }: Props) {
         else setSaveError("This entry is no longer in your diary.");
       }
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : "Could not save this food. Try again.");
+      setSaveError(error instanceof Error ? error.message : "That did not save. Try again.");
     } finally {
       mutationPending.current = false;
       setIsSaving(false);
@@ -211,7 +245,7 @@ export function FoodDetailScreen({ navigation, route }: Props) {
       if (updatedDay) navigation.goBack();
       else setSaveError("This entry is no longer in your diary.");
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : "Could not delete this food. Try again.");
+      setSaveError(error instanceof Error ? error.message : "That did not delete. Try again.");
     } finally {
       mutationPending.current = false;
       setIsSaving(false);
@@ -220,224 +254,192 @@ export function FoodDetailScreen({ navigation, route }: Props) {
 
   return (
     <Screen contentStyle={styles.screen}>
-      <ScreenHeader title={mode === "add" ? "Add food" : "Edit food"} onBack={() => navigation.goBack()} />
+      <ScreenTitle title={title} subtitle={brand} titleLines={2} onBack={() => navigation.goBack()} />
+      {food ? <SourceBadge food={food} long /> : null}
 
-      <Reveal index={0}>
-        <LinearGradient colors={[colors.primary, colors.primaryBright]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
-          <Ionicons name="nutrition" size={132} color={`${colors.onPrimary}1A`} style={styles.heroMark} />
+      <Card style={styles.calorieCard}>
+        <View style={styles.calorieRow}>
+          <AppText variant="display" color={colors.primary} style={styles.calorieNumber}>
+            {Math.round(nutrition.calories).toLocaleString("en-US")}
+          </AppText>
+          <AppText color={colors.muted}>kcal</AppText>
+        </View>
+        <View style={styles.macroRow}>
+          <MacroDot label="Protein" grams={nutrition.proteinGrams} color={dataColors.protein} />
+          <MacroDot label="Carbs" grams={nutrition.carbGrams} color={dataColors.carbs} />
+          <MacroDot label="Fat" grams={nutrition.fatGrams} color={dataColors.fat} />
+        </View>
+      </Card>
+
+      <View style={styles.section}>
+        <Overline>Amount</Overline>
+        <Card style={styles.amountCard}>
+          {/* On the web a bare input paints under the card's gradient. The wrapping View lifts it above. */}
+          <View>
+            <TextInput
+              accessibilityLabel="Amount"
+              value={amountText}
+              onChangeText={setAmountText}
+              keyboardType="decimal-pad"
+              editable={!isSaving}
+              selectTextOnFocus
+              selectionColor={colors.primary}
+              style={[styles.amountInput, noBrowserOutline]}
+            />
+          </View>
           {food ? (
-            <AppText variant="tiny" weight="600" color={`${colors.onPrimary}CC`}>
-              {[isDevelopmentFood(food) ? "Development example" : sourceLabels[food.source], foodQualityLabel(food), food.preparationState]
-                .filter((value, index, values) => Boolean(value) && values.indexOf(value) === index)
-                .join(" • ")}
-            </AppText>
-          ) : null}
-          <AppText variant="h1" weight="700" color={colors.onPrimary} numberOfLines={2}>
-            {title}
-          </AppText>
-          {brand ? (
-            <AppText variant="small" color={`${colors.onPrimary}CC`}>
-              {brand}
-            </AppText>
-          ) : null}
-          <View style={styles.calorieRow}>
-            <AppText variant="display" weight="700" color={colors.onPrimary}>
-              {Math.round(nutrition.calories)}
-            </AppText>
-            <AppText weight="500" color={`${colors.onPrimary}CC`}>calories</AppText>
-          </View>
-        </LinearGradient>
-      </Reveal>
-
-      <Reveal index={1}>
-        <Card style={styles.splitRow}>
-          <MacroStat label="Protein" grams={nutrition.proteinGrams} percent={split.protein} color={dataColors.protein} />
-          <MacroStat label="Carbs" grams={nutrition.carbGrams} percent={split.carbs} color={dataColors.carbs} />
-          <MacroStat label="Fats" grams={nutrition.fatGrams} percent={split.fat} color={dataColors.fat} />
-        </Card>
-      </Reveal>
-
-      <Reveal index={2}>
-        <Card style={styles.card}>
-          <AppText variant="h3" weight="700">
-            Number of servings
-          </AppText>
-          <View style={styles.stepperRow}>
-            <StepperButton icon="remove" onPress={() => setQuantityText(formatQuantity(Math.max(0.25, quantity - 0.5)))} />
-            <View style={styles.quantityField}>
-              <TextField accessibilityLabel="Number of servings" value={quantityText} onChangeText={setQuantityText} keyboardType="decimal-pad" style={styles.quantityInput} editable={!isSaving && !isQueued} />
+            <View style={styles.chips}>
+              {units.map((option) => (
+                <Chip key={option.servingId} label={option.name} selected={option.name === unit?.name} onPress={() => changeUnit(option)} />
+              ))}
             </View>
-            <StepperButton icon="add" onPress={() => setQuantityText(formatQuantity(quantity + 0.5))} />
-          </View>
-          <View style={styles.presetRow}>
-            {[0.5, 1, 1.5, 2, 3].map((preset) => (
-              <Pressable
-                key={preset}
-                accessibilityRole="button"
-                accessibilityState={{ selected: quantity === preset }}
-                onPress={() => setQuantityText(formatQuantity(preset))}
-                style={({ pressed }) => [styles.preset, quantity === preset ? styles.presetActive : null, { opacity: pressed ? 0.8 : 1 }]}
-              >
-                <AppText variant="small" weight="700" color={quantity === preset ? colors.primary : colors.muted}>
-                  {formatQuantity(preset)}
-                </AppText>
-              </Pressable>
+          ) : (
+            <AppText color={colors.muted}>× {existing?.foodItem.servingSize || "1 serving"}</AppText>
+          )}
+        </Card>
+      </View>
+
+      {mode === "add" && fats.length > 0 ? (
+        <View style={styles.section}>
+          <Overline>Cooked with?</Overline>
+          <AppText variant="small" color={colors.muted}>Hidden oil is the biggest source of under-counting.</AppText>
+          <View style={styles.chips}>
+            <Chip label="None" selected={!fat} onPress={() => setFatKey(undefined)} />
+            {fats.map((option) => (
+              <Chip key={option.key} label={option.label} selected={option.key === fatKey} onPress={() => setFatKey(option.key)} />
             ))}
           </View>
-        </Card>
-      </Reveal>
+          {fat ? (
+            <AppText weight="700">+ {Math.round(fat.calories)} kcal from {fat.detail}</AppText>
+          ) : null}
+        </View>
+      ) : null}
 
-      <Reveal index={3}>
-        {food ? (
-          <Card style={styles.card}>
-            <AppText variant="h3" weight="700">
-              Serving size
-            </AppText>
-            {food.servings.map((serving) => {
-              const active = serving.id === (servingId || food.servings[0].id);
-              return (
-                <Pressable
-                  key={serving.id}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => setServingId(serving.id)}
-                  style={[styles.servingRow, active ? styles.servingRowActive : null]}
-                >
-                  <View style={styles.servingCopy}>
-                    <AppText weight={active ? "700" : "400"}>{serving.label}</AppText>
-                    <AppText variant="tiny" color={colors.muted}>
-                      {Math.round(previewNutrition(food, serving.id, 1).calories)} cal per serving
-                    </AppText>
-                  </View>
-                  {active ? <Ionicons name="checkmark-circle" size={22} color={colors.primary} /> : null}
-                </Pressable>
-              );
-            })}
-          </Card>
-        ) : (
-          <Card style={styles.card}>
-            <AppText variant="h3" weight="700">
-              Serving
-            </AppText>
-            <AppText color={colors.muted}>
-              {existing?.foodItem.servingSize || "1 serving"} — this entry came from {existing?.foodItem.provenance.join(", ") || "manual entry"},
-              so only the serving count can be adjusted here.
-            </AppText>
-          </Card>
-        )}
-      </Reveal>
-
-      <Reveal index={4}>
-        <Card style={styles.card}>
-          <AppText variant="h3" weight="700">
-            Meal
-          </AppText>
+      {mode === "edit" ? (
+        <View style={styles.section}>
+          <Overline>Meal</Overline>
           <Segmented
             value={mealType}
             onChange={setMealType}
             options={mealTypes.map((type) => ({ value: type, label: mealTypeLabel(type) }))}
           />
-        </Card>
-      </Reveal>
+        </View>
+      ) : null}
 
-      <Reveal index={5}>
-        <Card style={styles.card}>
-          <AppText variant="h3" weight="700">
-            Nutrition facts
-          </AppText>
-          <FactRow label="Calories" value={`${Math.round(nutrition.calories)}`} bold />
-          <FactRow label="Total Fat" value={`${round1(nutrition.fatGrams)} g`} />
-          <FactRow label="Saturated Fat" value={optionalGrams(nutrition.saturatedFatGrams)} indent />
-          <FactRow label="Total Carbohydrates" value={`${round1(nutrition.carbGrams)} g`} />
-          <FactRow label="Dietary Fiber" value={optionalGrams(nutrition.fiberGrams)} indent />
-          <FactRow label="Sugars" value={optionalGrams(nutrition.sugarGrams)} indent />
-          <FactRow label="Protein" value={`${round1(nutrition.proteinGrams)} g`} />
-          <FactRow label="Sodium" value={nutrition.sodiumMg === undefined ? "—" : `${Math.round(nutrition.sodiumMg)} mg`} last />
-        </Card>
-      </Reveal>
+      <Card style={styles.facts}>
+        <FactRow label="Saturated fat" value={grams(nutrition.saturatedFatGrams)} />
+        <FactRow label="Fiber" value={grams(nutrition.fiberGrams)} />
+        <FactRow label="Sugars" value={grams(nutrition.sugarGrams)} />
+        <FactRow label="Sodium" value={milligrams(nutrition.sodiumMg)} />
+        <FactRow label="Cholesterol" value={milligrams(nutrition.cholesterolMg)} />
+        <FactRow label="Potassium" value={milligrams(nutrition.potassiumMg)} last />
+        <AppText variant="tiny" color={colors.muted}>
+          A value the source does not give shows as “Not reported”, never as zero.
+        </AppText>
+      </Card>
 
       {saveError ? <AppText accessibilityRole="alert" color={colors.danger}>{saveError}</AppText> : null}
-      {isQueued ? (
-        <Card style={styles.card}>
-          <AppText accessibilityRole="alert">Saved offline. This food will appear in your diary after OpenBowl reconnects.</AppText>
-          <Button label="View diary" onPress={() => navigation.navigate("MainTabs", { screen: "Diary" })} />
-        </Card>
-      ) : (
-        <Button label={isSaving ? "Saving…" : mode === "add" ? "Add to diary" : "Save changes"} icon="checkmark" onPress={save} disabled={isSaving} />
-      )}
-      {mode === "edit" && !deleteConfirmation ? <Button label="Delete entry" icon="trash" variant="secondary" onPress={() => setDeleteConfirmation(true)} disabled={isSaving} /> : null}
+      <Button
+        label={
+          isSaving
+            ? "Saving…"
+            : mode === "add"
+              ? `Add to ${mealWord(mealType)} · ${totalCalories.toLocaleString("en-US")} kcal`
+              : "Save changes"
+        }
+        onPress={save}
+        disabled={isSaving}
+      />
+      {mode === "edit" && !deleteConfirmation ? (
+        <Button label="Delete entry" icon="trash" variant="secondary" onPress={() => setDeleteConfirmation(true)} disabled={isSaving} />
+      ) : null}
       {deleteConfirmation ? (
-        <Reveal>
-        <Card style={[styles.card, styles.dangerCard]}>
+        <Card style={styles.dangerCard}>
           <AppText weight="600">Remove {title} from your diary?</AppText>
           <Button label="Confirm delete" icon="trash" variant="danger" onPress={deleteEntry} disabled={isSaving} />
           <Button label="Keep entry" variant="secondary" onPress={() => setDeleteConfirmation(false)} disabled={isSaving} />
         </Card>
-        </Reveal>
       ) : null}
     </Screen>
   );
 }
 
-/** A macro's share of this serving's calories, drawn as a ring with the grams inside. */
-function MacroStat({ label, grams, percent, color }: { label: string; grams: number; percent: number; color: string }) {
+function unitOf(serving: ServingOption): Unit {
+  const metric = /^(\d+(?:\.\d+)?)\s?(g|ml)$/i.exec(serving.label.trim());
+  return metric
+    ? { servingId: serving.id, name: metric[2].toLowerCase(), perServing: Number(metric[1]) }
+    : { servingId: serving.id, name: serving.label.replace(/^1\s+/, ""), perServing: 1 };
+}
+
+/**
+ * One chip per unit name. Two weight servings, "100 g" and "150 g", make one
+ * "g" chip. It counts in the 100 g serving when there is one, because 200 g
+ * is exactly 2 of those and is not exactly 1.3333 of a 150 g serving.
+ */
+function unitsOf(food: DatabaseFood): Unit[] {
+  const units: Unit[] = [];
+  for (const serving of food.servings) {
+    const unit = unitOf(serving);
+    const known = units.findIndex((other) => other.name === unit.name);
+    if (known === -1) units.push(unit);
+    else if (unit.perServing === 100) units[known] = unit;
+  }
+  return units;
+}
+
+function fatMacros(fat: CookingFat) {
+  const nutrition = previewNutrition(fat.food, fat.servingId, fat.quantity);
+  return { proteinGrams: nutrition.proteinGrams, carbGrams: nutrition.carbGrams, fatGrams: nutrition.fatGrams };
+}
+
+function MacroDot({ label, grams: value, color }: { label: string; grams: number; color: string }) {
   return (
-    <View style={styles.splitStat}>
-      <Ring progress={percent / 100} size={76} thickness={8} color={color}>
-        <AppText variant="h3" weight="700">
-          {round1(grams)}
-        </AppText>
-        <AppText variant="tiny" weight="600" color={colors.muted}>
-          g
-        </AppText>
-      </Ring>
-      <AppText variant="small" weight="500" color={colors.muted}>
-        {label} · {percent}%
-      </AppText>
+    <View style={styles.macro}>
+      <View style={[styles.dot, { backgroundColor: color }]} />
+      <AppText variant="small">{label} {roundTo(value, 1)} g</AppText>
     </View>
   );
 }
 
-function StepperButton({ icon, onPress }: { icon: "add" | "remove"; onPress: () => void }) {
+function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
   return (
-    <PressableScale
+    <Pressable
       accessibilityRole="button"
-      accessibilityLabel={icon === "add" ? "Increase servings" : "Decrease servings"}
+      accessibilityLabel={label}
+      accessibilityState={{ selected }}
       onPress={onPress}
-      style={styles.stepper}
-      pressedScale={0.88}
+      style={({ pressed }) => [styles.chip, selected ? styles.chipSelected : null, pressed ? styles.pressed : null]}
     >
-      <Ionicons name={icon} size={22} color={colors.ink} />
-    </PressableScale>
+      <AppText variant="small" weight="700" color={selected ? colors.primaryDeep : colors.ink}>{label}</AppText>
+    </Pressable>
   );
 }
 
-function FactRow({ label, value, bold, indent, last }: { label: string; value: string; bold?: boolean; indent?: boolean; last?: boolean }) {
+function FactRow({ label, value, last }: { label: string; value: string; last?: boolean }) {
   return (
-    <View style={[styles.factRow, indent ? styles.factIndent : null, last ? styles.factLast : null]}>
-      <AppText color={bold ? colors.ink : colors.muted} weight={bold ? "800" : "400"}>
-        {label}
-      </AppText>
-      <AppText weight={bold ? "800" : "600"}>{value}</AppText>
+    <View style={[styles.factRow, last ? styles.factLast : null]}>
+      <AppText color={colors.muted}>{label}</AppText>
+      <AppText weight="600">{value}</AppText>
     </View>
   );
 }
 
-function optionalGrams(value: number | undefined) {
-  return value === undefined ? "—" : `${round1(value)} g`;
+function grams(value: number | undefined) {
+  return value === undefined ? "Not reported" : `${roundTo(value, 1)} g`;
 }
 
-function round1(value: number) {
-  return Math.round(value * 10) / 10;
+function milligrams(value: number | undefined) {
+  return value === undefined ? "Not reported" : `${Math.round(value)} mg`;
 }
 
-function parseQuantity(text: string) {
+function roundTo(value: number, decimals: number) {
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
+function parseAmount(text: string) {
   const parsed = Number(text.replace(",", "."));
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-}
-
-function formatQuantity(value: number) {
-  return String(Math.round(value * 100) / 100);
 }
 
 function mealTypeLabel(type: MealType) {
@@ -445,107 +447,36 @@ function mealTypeLabel(type: MealType) {
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    gap: spacing.md
+  screen: { gap: spacing.lg },
+  stateBox: { alignItems: "center", gap: spacing.md, paddingVertical: spacing.xl },
+  section: { gap: spacing.sm },
+  calorieCard: { gap: spacing.sm },
+  calorieRow: { flexDirection: "row", alignItems: "baseline", gap: spacing.sm },
+  calorieNumber: { fontSize: 48, lineHeight: 52 },
+  macroRow: { flexDirection: "row", flexWrap: "wrap", columnGap: spacing.lg, rowGap: spacing.xs },
+  macro: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  amountCard: { gap: spacing.md },
+  amountInput: {
+    minHeight: 44,
+    color: colors.ink,
+    fontFamily: displayFont,
+    fontSize: 30,
+    padding: 0
   },
-  stateBox: {
-    alignItems: "center",
-    gap: spacing.md,
-    paddingVertical: spacing.xl
-  },
-  hero: {
-    overflow: "hidden",
-    borderRadius: radius.xl,
-    padding: spacing.lg + 4,
-    gap: spacing.xs,
-    ...elevation.raised
-  },
-  heroMark: {
-    position: "absolute",
-    right: -18,
-    bottom: -22,
-    transform: [{ rotate: "-12deg" }]
-  },
-  dangerCard: {
-    borderColor: colors.danger,
-    backgroundColor: colors.dangerSoft
-  },
-  calorieRow: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    gap: spacing.sm
-  },
-  splitRow: {
-    flexDirection: "row",
-    justifyContent: "space-between"
-  },
-  splitStat: {
-    flex: 1,
-    alignItems: "center",
-    gap: spacing.sm
-  },
-  card: {
-    gap: spacing.md
-  },
-  stepperRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md
-  },
-  stepper: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.pill,
-    alignItems: "center",
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  chip: {
+    minHeight: 40,
     justifyContent: "center",
+    borderRadius: radius.chip,
+    paddingHorizontal: spacing.lg,
     backgroundColor: colors.surfaceRaised,
-    borderWidth: 1,
-    borderColor: colors.border
+    borderWidth: 1.5,
+    borderColor: colors.surfaceRaised
   },
-  quantityField: {
-    flex: 1
-  },
-  quantityInput: {
-    textAlign: "center",
-    fontSize: 22,
-    fontFamily: fonts["800"]
-  },
-  presetRow: {
-    flexDirection: "row",
-    gap: spacing.sm
-  },
-  preset: {
-    flex: 1,
-    minHeight: 38,
-    borderRadius: radius.pill,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.surfaceMuted,
-    borderWidth: 1,
-    borderColor: colors.border
-  },
-  presetActive: {
-    backgroundColor: colors.primarySoft,
-    borderColor: colors.primaryLine
-  },
-  servingRow: {
-    minHeight: 56,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    backgroundColor: colors.surfaceMuted,
-    borderWidth: 1,
-    borderColor: colors.border
-  },
-  servingRowActive: {
-    borderColor: colors.primaryLine,
-    backgroundColor: colors.primarySoft
-  },
-  servingCopy: {
-    flex: 1
-  },
+  chipSelected: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
+  pressed: { opacity: 0.7 },
+  facts: { gap: spacing.xs },
   factRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -554,10 +485,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border
   },
-  factLast: {
-    borderBottomWidth: 0
-  },
-  factIndent: {
-    paddingLeft: spacing.lg
-  }
+  factLast: { borderBottomWidth: 0, marginBottom: spacing.xs },
+  dangerCard: { gap: spacing.md, borderColor: colors.danger, backgroundColor: colors.dangerSoft }
 });

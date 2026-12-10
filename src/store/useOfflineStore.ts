@@ -4,17 +4,34 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import {
   CreateDiaryEntry,
+  CreateQuickAdd,
   DiaryDay,
   createClientId,
   diaryRepository
 } from "@/repositories/diaryRepository";
 
-export type OfflineCreate = {
+/** What a queued entry shows as until the server has it: a name and its numbers. */
+export type PendingPreview = {
+  name: string;
+  /** The amount line under the name, e.g. "150 g". */
+  detail?: string;
+  calories: number;
+  proteinGrams?: number;
+  carbGrams?: number;
+  fatGrams?: number;
+};
+
+type QueuedEntry =
+  /** Entries queued before quick add existed have no `kind`. They are all foods. */
+  | { kind?: "food"; input: CreateDiaryEntry & { clientId: string } }
+  | { kind: "quick_add"; input: CreateQuickAdd & { clientId: string } };
+
+export type OfflineCreate = QueuedEntry & {
   clientId: string;
   userId: string;
   date: string;
-  input: CreateDiaryEntry & { clientId: string };
   createdAt: string;
+  preview?: PendingPreview;
 };
 
 type OfflineState = {
@@ -27,7 +44,14 @@ type OfflineState = {
   enqueueCreate: (
     userId: string,
     date: string,
-    input: CreateDiaryEntry
+    input: CreateDiaryEntry,
+    preview?: PendingPreview
+  ) => OfflineCreate;
+  enqueueQuickAdd: (
+    userId: string,
+    date: string,
+    input: CreateQuickAdd,
+    preview?: PendingPreview
   ) => OfflineCreate;
   flushCreates: (
     userId: string,
@@ -74,22 +98,30 @@ export const useOfflineStore = create<OfflineState>()(
           }
         })),
 
-      enqueueCreate: (userId, date, input) => {
+      enqueueCreate: (userId, date, input, preview) => {
         const clientId = input.clientId ?? createClientId();
-        const queued: OfflineCreate = {
+        return append(set, {
+          kind: "food",
           clientId,
           userId,
           date,
           input: { ...input, clientId },
-          createdAt: new Date().toISOString()
-        };
-        set((state) => ({
-          createsByUser: {
-            ...state.createsByUser,
-            [userId]: [...(state.createsByUser[userId] ?? []), queued]
-          }
-        }));
-        return queued;
+          createdAt: new Date().toISOString(),
+          ...(preview ? { preview } : {})
+        });
+      },
+
+      enqueueQuickAdd: (userId, date, input, preview) => {
+        const clientId = input.clientId ?? createClientId();
+        return append(set, {
+          kind: "quick_add",
+          clientId,
+          userId,
+          date,
+          input: { ...input, clientId },
+          createdAt: new Date().toISOString(),
+          ...(preview ? { preview } : {})
+        });
       },
 
       flushCreates: (userId, send = sendQueuedCreate) => {
@@ -164,6 +196,21 @@ export const useOfflineStore = create<OfflineState>()(
   )
 );
 
+function append(
+  set: (update: (state: OfflineState) => Partial<OfflineState>) => void,
+  queued: OfflineCreate
+): OfflineCreate {
+  set((state) => ({
+    createsByUser: {
+      ...state.createsByUser,
+      [queued.userId]: [...(state.createsByUser[queued.userId] ?? []), queued]
+    }
+  }));
+  return queued;
+}
+
 function sendQueuedCreate(queued: OfflineCreate): Promise<DiaryDay> {
-  return diaryRepository.createEntry(queued.date, queued.input);
+  return queued.kind === "quick_add"
+    ? diaryRepository.createQuickAdd(queued.date, queued.input)
+    : diaryRepository.createEntry(queued.date, queued.input);
 }

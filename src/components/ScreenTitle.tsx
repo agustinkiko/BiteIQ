@@ -13,10 +13,12 @@ type Props = {
   subtitle?: string;
   onBack?: () => void;
   right?: ReactNode;
+  /** Lines the title may take. A food name gets two. */
+  titleLines?: number;
 };
 
 /** The Penpot page header: an optional back chevron, then a Fraunces title. */
-export function ScreenTitle({ title, overline, subtitle, onBack, right }: Props) {
+export function ScreenTitle({ title, overline, subtitle, onBack, right, titleLines = 1 }: Props) {
   return (
     <View style={styles.row}>
       {onBack ? (
@@ -26,7 +28,7 @@ export function ScreenTitle({ title, overline, subtitle, onBack, right }: Props)
       ) : null}
       <View style={styles.copy}>
         {overline ? <AppText color={colors.muted}>{overline}</AppText> : null}
-        <AppText variant={onBack ? "h1" : "title"} accessibilityRole="header" numberOfLines={1}>
+        <AppText variant={onBack ? "h1" : "title"} accessibilityRole="header" numberOfLines={titleLines}>
           {title}
         </AppText>
         {subtitle ? <AppText variant="small" color={colors.muted}>{subtitle}</AppText> : null}
