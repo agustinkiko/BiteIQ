@@ -567,6 +567,50 @@ describe("assistants over MCP", () => {
     expect(await diary(users.jo, "2026-11-23")).toEqual(beforeEdit);
   });
 
+  it("leaves how a food was captured alone, and Undo puts the photo link back", async () => {
+    const { accessToken } = await connect(users.jo, ["diary:read", "meals:write"]);
+    const photo = await pool.query<{ id: string }>(
+      `insert into meal_photos (user_id, client_id, kind, meal_type, thumbnail, reading)
+       values ($1, $2, 'meal', 'lunch', '\\xffd8'::bytea, '{}'::jsonb) returning id`,
+      [users.jo.id, randomUUID()],
+    );
+    const photoId = photo.rows[0]!.id;
+    const logged = await asPerson(users.jo, "POST", "/api/diary/2026-11-27/entries", {
+      clientId: randomUUID(),
+      foodId: await chickenId(pool),
+      servingId: await chickenServingId(pool),
+      quantity: 1,
+      mealType: "lunch",
+      consumedAt: "2026-11-27T04:00:00.000Z",
+      captureMethod: "photo",
+      photoId,
+    });
+    expect(logged.statusCode).toBe(200);
+    const capture = async () =>
+      (await pool.query<{ capture_method: string | null; meal_photo_id: string | null }>(
+        "select capture_method, meal_photo_id from food_entries where user_id = $1 order by created_at",
+        [users.jo.id],
+      )).rows;
+    expect(await capture()).toEqual([{ capture_method: "photo", meal_photo_id: photoId }]);
+    const entryId = (await diary(users.jo, "2026-11-27")).entries[0]!.id;
+    const before = await diary(users.jo, "2026-11-27");
+
+    await callTool(accessToken, "edit_entry", { entry_id: entryId, grams: 250 });
+    expect(await capture()).toEqual([{ capture_method: "photo", meal_photo_id: photoId }]);
+    await callTool(accessToken, "delete_entry", { entry_id: entryId });
+    expect(await capture()).toEqual([]);
+
+    const [deletion, edit] = await activity(users.jo);
+    expect((await asPerson(users.jo, "POST", `/api/assistants/activity/${deletion!.id}/undo`)).statusCode).toBe(200);
+    expect((await asPerson(users.jo, "POST", `/api/assistants/activity/${edit!.id}/undo`)).statusCode).toBe(200);
+    expect(await capture()).toEqual([{ capture_method: "photo", meal_photo_id: photoId }]);
+    expect(await diary(users.jo, "2026-11-27")).toEqual(before);
+
+    // A food the assistant logs has no capture method: the photo, barcode and label flows set it.
+    await callTool(accessToken, "log_food", { food_id: await chickenId(pool), grams: 100, meal: "dinner", date: "2026-11-27", time: "19:00" });
+    expect((await capture())[1]).toEqual({ capture_method: null, meal_photo_id: null });
+  });
+
   it("refuses an undo when the person changed the entry afterwards", async () => {
     const { accessToken } = await connect(users.jo, ["meals:write"]);
     await callTool(accessToken, "quick_add", { calories: 300, meal: "lunch", date: "2026-11-24" });

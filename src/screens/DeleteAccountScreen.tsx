@@ -21,7 +21,10 @@ const WHAT_GOES = [
   "Your profile, goals and units",
   "Every diary day and every food you logged",
   "Your daily totals",
+  "Your weigh-ins and weekly check-ins",
+  "Recipes and pots you made, and your place in a kitchen",
   "Your meal photos and AI settings, with your key",
+  "Assistants you connected, and what they did. Their access stops at once",
   "Your sign-in, on every device"
 ];
 
