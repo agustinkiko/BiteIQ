@@ -51,6 +51,8 @@ export type RootStackParamList = {
     date: string;
   };
   Goals: undefined;
+  FoodSources: undefined;
+  DeleteAccount: undefined;
   Assistant: undefined;
   Settings: undefined;
 };

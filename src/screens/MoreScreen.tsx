@@ -11,8 +11,11 @@ import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { DEVELOPMENT_PREVIEW, featureFlags } from "@/config/features";
 import { colors, radius, spacing } from "@/config/theme";
+import { EXPORT_FAILED_MESSAGE, ExportState, useExportData } from "@/hooks/useExportData";
+import { FoodSource, accountRepository } from "@/repositories/accountRepository";
 import { profileRepository } from "@/repositories/profileRepository";
 import { todayKey } from "@/services/dates";
+import { canSaveFiles } from "@/services/download";
 import { poundsFromKilograms } from "@/services/goalPresentation";
 import { useAppStore } from "@/store/useAppStore";
 import { Goal, MeasurementSystem } from "@/types/domain";
@@ -25,11 +28,12 @@ type Row = {
   onPress?: () => void;
 };
 
-/** Me, after the Penpot board C5. The plan, household and data-rights rows come in later phases. */
+/** Me, after the Penpot board C5. */
 export function MoreScreen({ navigation }: { navigation: any }) {
   const queryClient = useQueryClient();
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string>();
+  const exportData = useExportData();
   const user = useAppStore((state) => state.user);
   const serverStateUserId = useAppStore((state) => state.serverStateUserId);
   const goal = useAppStore((state) => state.goal);
@@ -38,6 +42,11 @@ export function MoreScreen({ navigation }: { navigation: any }) {
   const profileQuery = useQuery({
     queryKey: ["profile", serverStateUserId],
     queryFn: profileRepository.get,
+    enabled: Boolean(serverStateUserId)
+  });
+  const sourcesQuery = useQuery({
+    queryKey: ["foods", "sources"],
+    queryFn: accountRepository.foodSources,
     enabled: Boolean(serverStateUserId)
   });
   const units = profileQuery.data?.measurementSystem;
@@ -56,10 +65,26 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       detail: "Daily nutrients, macro split, and 7-day calories",
       onPress: () => navigation.navigate("Nutrition", { date: selectedDate || todayKey() })
     },
+    {
+      icon: "shield-checkmark-outline",
+      title: "Food sources",
+      detail: sourcesQuery.data ? sourcesSummary(sourcesQuery.data) : sourcesQuery.isError ? "Could not check" : "Checking…",
+      onPress: () => navigation.navigate("FoodSources")
+    },
     ...(units ? [{ icon: "resize-outline" as const, title: "Units", detail: units === "metric" ? "Metric" : "Imperial" }] : []),
     ...(featureFlags.exercise.enabled
       ? [{ icon: "barbell-outline" as const, title: "Exercise", detail: DEVELOPMENT_PREVIEW, onPress: () => navigation.navigate("Exercise", { date: selectedDate || todayKey() }) }]
       : [])
+  ];
+
+  const data: Row[] = [
+    {
+      icon: "download-outline",
+      title: "Export my data",
+      detail: exportDetail(exportData.state),
+      ...(canSaveFiles ? { onPress: () => void exportData.start() } : {})
+    },
+    { icon: "trash-outline", title: "Delete account", detail: "Removes everything, right away", onPress: () => navigation.navigate("DeleteAccount") }
   ];
 
   const previews: Row[] = [
@@ -108,6 +133,8 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       />
 
       <RowCard rows={tracking} />
+      <RowCard rows={data} />
+      {exportData.state.kind === "failed" ? <AppText accessibilityRole="alert" color={colors.danger}>{EXPORT_FAILED_MESSAGE}</AppText> : null}
       {previews.length ? <RowCard rows={previews} /> : null}
 
       <View style={styles.footer}>
@@ -126,6 +153,29 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       </View>
     </Screen>
   );
+}
+
+function exportDetail(state: ExportState): string {
+  if (!canSaveFiles) return "Download it from OpenBowl on the web";
+  switch (state.kind) {
+    case "idle":
+    case "failed":
+      return "One JSON file, anytime";
+    case "working":
+      return "Preparing your file…";
+    case "saved":
+      return `Saved ${state.fileName}`;
+    default: {
+      const exhaustive: never = state;
+      return exhaustive;
+    }
+  }
+}
+
+/** "USDA FoodData Central", or a plain note when the server has no food database. */
+function sourcesSummary(sources: FoodSource[]): string {
+  if (sources.length === 0) return "No food database on this server";
+  return sources.map((source) => (source.testData ? "Development test foods" : source.name)).join(" + ");
 }
 
 /** "2,100 kcal · lose 0.5 kg/wk", in the person's units. */

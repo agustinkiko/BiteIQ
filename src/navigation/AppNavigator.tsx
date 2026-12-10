@@ -15,10 +15,12 @@ import { useOfflineDiaryLifecycle } from "@/hooks/useServerDayLog";
 import { AddMealScreen } from "@/screens/AddMealScreen";
 import { AIReviewScreen } from "@/screens/AIReviewScreen";
 import { AssistantScreen } from "@/screens/AssistantScreen";
+import { DeleteAccountScreen } from "@/screens/DeleteAccountScreen";
 import { DiaryScreen } from "@/screens/DiaryScreen";
 import { ExerciseScreen } from "@/screens/ExerciseScreen";
 import { FoodDetailScreen } from "@/screens/FoodDetailScreen";
 import { FoodSearchScreen } from "@/screens/FoodSearchScreen";
+import { FoodSourcesScreen } from "@/screens/FoodSourcesScreen";
 import { GoalsScreen } from "@/screens/GoalsScreen";
 import { HomeScreen } from "@/screens/HomeScreen";
 import { MealDetailScreen } from "@/screens/MealDetailScreen";
@@ -57,6 +59,8 @@ export function AppNavigator() {
       <Stack.Screen name="Nutrition" component={NutritionScreen} />
       {featureFlags.exercise.enabled ? <Stack.Screen name="Exercise" component={ExerciseScreen} /> : null}
       <Stack.Screen name="Goals" component={GoalsScreen} />
+      <Stack.Screen name="FoodSources" component={FoodSourcesScreen} />
+      <Stack.Screen name="DeleteAccount" component={DeleteAccountScreen} />
       {featureFlags.naturalLanguageAi.enabled ? <Stack.Screen name="Assistant" component={AssistantScreen} /> : null}
       {featureFlags.aiProviderConfig.enabled ? <Stack.Screen name="Settings" component={SettingsScreen} /> : null}
     </Stack.Navigator>
