@@ -4,13 +4,15 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 import { authClient } from "@/auth/authClient";
 import { defaultGoal, defaultUser } from "@/config/defaults";
 import { accountRepository } from "@/repositories/accountRepository";
+import { householdRepository } from "@/repositories/householdRepository";
 import { profileRepository } from "@/repositories/profileRepository";
 import { MoreScreen } from "@/screens/MoreScreen";
 import { saveJsonFile } from "@/services/download";
 import { useAppStore } from "@/store/useAppStore";
 import { useOfflineStore } from "@/store/useOfflineStore";
 
-jest.mock("@/auth/authClient", () => ({ authClient: { signOut: jest.fn() } }));
+jest.mock("@/auth/authClient", () => ({ authClient: { signOut: jest.fn(), useSession: () => ({ data: { user: { id: "more-screen-user" } } }) } }));
+jest.mock("@/repositories/householdRepository", () => ({ ...jest.requireActual("@/repositories/householdRepository"), householdRepository: { get: jest.fn() } }));
 jest.mock("@/repositories/profileRepository", () => ({ profileRepository: { get: jest.fn() } }));
 jest.mock("@/repositories/accountRepository", () => ({
   ...jest.requireActual("@/repositories/accountRepository"),
@@ -35,6 +37,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(profileRepository.get).mockResolvedValue(null);
   jest.mocked(accountRepository.foodSources).mockResolvedValue([usda]);
+  jest.mocked(householdRepository.get).mockResolvedValue(null);
   useAppStore.setState({
     hasCompletedOnboarding: true,
     serverStateUserId: userId,
@@ -103,20 +106,20 @@ it("lists the rows in the board's order", async () => {
   jest.mocked(profileRepository.get).mockResolvedValue({ measurementSystem: "metric" } as never);
   renderMore();
   await screen.findByText("Metric");
-  const titles = screen.getAllByText(/^(Goals|Nutrition|Food sources|Units|Export my data|Delete account)$/);
-  expect(titles.map((node) => node.props.children)).toEqual(["Goals", "Nutrition", "Food sources", "Units", "Export my data", "Delete account"]);
+  const titles = screen.getAllByText(/^(Household|Goals|Nutrition|Food sources|Units|Export my data|Delete account)$/);
+  expect(titles.map((node) => node.props.children)).toEqual(["Household", "Goals", "Nutrition", "Food sources", "Units", "Export my data", "Delete account"]);
 });
 
 it("shows the food database this server searches and opens its screen", async () => {
   renderMore();
-  expect(await screen.findByText("USDA FoodData Central")).toBeTruthy();
+  expect(await screen.findByText("USDA + your recipes")).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: /Food sources/ }));
   expect(navigate).toHaveBeenCalledWith("FoodSources");
 });
 
 it.each([
-  [[], "No food database on this server"],
-  [[{ id: "development", name: "Development nutrition fixtures", attribution: "x", testData: true }], "Development test foods"]
+  [[], "No food database · your recipes"],
+  [[{ id: "development", name: "Development nutrition fixtures", attribution: "x", testData: true }], "Test foods + your recipes"]
 ])("names the sources plainly: %j", async (sources, text) => {
   jest.mocked(accountRepository.foodSources).mockResolvedValue(sources);
   renderMore();
@@ -148,4 +151,27 @@ it("opens the delete confirmation from its row", () => {
   expect(screen.getByText("Removes everything, right away")).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: /Delete account/ }));
   expect(navigate).toHaveBeenCalledWith("DeleteAccount");
+});
+
+it("shows the kitchen on the Household row and opens it", async () => {
+  jest.mocked(householdRepository.get).mockResolvedValue({
+    id: "kitchen-1",
+    name: "Our kitchen",
+    role: "owner",
+    members: [
+      { userId, name: "Alice", role: "owner", joinedAt: "2026-09-01T00:00:00.000Z", isYou: true },
+      { userId: "mia", name: "Mia", role: "member", joinedAt: "2026-09-02T00:00:00.000Z", isYou: false }
+    ],
+    recipeCount: 2,
+    openPotCount: 0
+  });
+  const navigation = { navigate: jest.fn() };
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  render(<QueryClientProvider client={client}><MoreScreen navigation={navigation} /></QueryClientProvider>);
+
+  expect(screen.getByText("Share recipes and pots")).toBeTruthy();
+  expect(await screen.findByText("Our kitchen · 2 people")).toBeTruthy();
+  expect(await screen.findByText("USDA + shared recipes")).toBeTruthy();
+  fireEvent.press(screen.getByText("Household"));
+  expect(navigation.navigate).toHaveBeenCalledWith("Household");
 });

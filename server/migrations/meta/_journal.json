@@ -29,6 +29,20 @@
       "when": 1796288400000,
       "tag": "0003_quick_add_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796900000000,
+      "tag": "0004_households",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796900100000,
+      "tag": "0005_weigh_ins",
+      "breakpoints": true
     }
   ]
 }

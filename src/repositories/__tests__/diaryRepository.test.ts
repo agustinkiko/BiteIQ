@@ -230,6 +230,31 @@ describe("diaryRepository", () => {
     });
   });
 
+  it("posts a pot share in grams and edits a portion by grams", async () => {
+    fetchMock.mockResolvedValue(response(200, { diary }));
+
+    await diaryRepository.createPotShare("2026-09-08", {
+      clientId: "22222222-2222-4222-8222-222222222222",
+      potId: "88888888-8888-4888-8888-888888888888",
+      grams: 200,
+      mealType: "dinner",
+      consumedAt: "2026-09-08T04:00:00.000Z"
+    });
+    await diaryRepository.updatePortion("11111111-1111-4111-8111-111111111111", { grams: 250, mealType: "lunch", consumedAt: "2026-09-08T04:00:00.000Z" });
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://biteiq.test/api/diary/2026-09-08/pot-shares");
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      clientId: "22222222-2222-4222-8222-222222222222",
+      potId: "88888888-8888-4888-8888-888888888888",
+      grams: 200,
+      mealType: "dinner",
+      consumedAt: "2026-09-08T04:00:00.000Z"
+    });
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("https://biteiq.test/api/diary/portions/11111111-1111-4111-8111-111111111111");
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe("PATCH");
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ grams: 250, mealType: "lunch", consumedAt: "2026-09-08T04:00:00.000Z" });
+  });
+
   it("copies one meal from another day and returns how many entries were added", async () => {
     fetchMock.mockResolvedValue(response(200, { diary, copied: 2 }));
 
@@ -664,6 +689,74 @@ describe("useServerDayLog", () => {
     expect(meal.entries[0].foodItem).toMatchObject({ name: "Street food", servingSize: "Estimate", quantity: 1 });
     expect(meal.entries[0].foodItem.nutrition.calories).toBe(400);
     expect(meal.entries[0].foodItem.sourceFoodId).toBeUndefined();
+  });
+
+  it("queues a recipe portion offline and shows it waiting, in grams", async () => {
+    jest.spyOn(diaryRepository, "getDay").mockResolvedValue(diary);
+    jest.spyOn(diaryRepository, "createRecipePortion").mockRejectedValue(new TypeError("Network request failed"));
+    const hook = renderHook(() => useServerDayLog("2026-09-08"), { wrapper });
+    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+    const values = { recipeId: "66666666-6666-4666-8666-666666666666", grams: 300, mealType: "dinner" as const, clientId: "77777777-7777-4777-8777-777777777777" };
+
+    await act(async () => {
+      await expect(hook.result.current.createRecipePortion(values, { name: "Adobo", detail: "300 g", calories: 450 })).resolves.toEqual({ queued: true });
+      await hook.result.current.createRecipePortion(values, { name: "Adobo", detail: "300 g", calories: 450 });
+    });
+
+    const queued = useOfflineStore.getState().createsByUser[userId];
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({ kind: "recipe", input: { ...values, consumedAt: "2026-09-08T04:00:00.000Z" } });
+    expect(hook.result.current.log.meals.find((meal) => meal.pendingSync)).toMatchObject({ title: "Adobo", capturedWith: "recipe" });
+    expect(hook.result.current.totals.calories).toBeCloseTo(697.5);
+  });
+
+  it("never queues a pot share offline and says it needs a connection", async () => {
+    jest.spyOn(diaryRepository, "getDay").mockResolvedValue(diary);
+    jest.spyOn(diaryRepository, "createPotShare").mockRejectedValue(new TypeError("Network request failed"));
+    const hook = renderHook(() => useServerDayLog("2026-09-08"), { wrapper });
+    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+
+    await act(async () => {
+      await expect(
+        hook.result.current.createPotShare({ potId: "88888888-8888-4888-8888-888888888888", grams: 200, mealType: "dinner", clientId: "99999999-9999-4999-8999-999999999999" })
+      ).rejects.toThrow("Shared pots need a connection. Reconnect to log your share.");
+    });
+
+    expect(useOfflineStore.getState().createsByUser[userId] ?? []).toHaveLength(0);
+    expect(hook.result.current.pendingCount).toBe(0);
+  });
+
+  it("maps a saved pot share to grams with its pot and recipe", async () => {
+    const potDay: DiaryDay = {
+      ...diary,
+      entries: [
+        {
+          ...diary.entries[0],
+          kind: "pot",
+          foodId: null,
+          recipeId: "66666666-6666-4666-8666-666666666666",
+          potId: "88888888-8888-4888-8888-888888888888",
+          foodNameSnapshot: "Chicken adobo",
+          servingSnapshot: null,
+          quantity: "200.0000",
+          consumedGrams: "200.0000",
+          calorieSnapshot: "300.000000"
+        } as DiaryDay["entries"][number]
+      ]
+    };
+    jest.spyOn(diaryRepository, "getDay").mockResolvedValue(potDay);
+    const hook = renderHook(() => useServerDayLog("2026-09-08"), { wrapper });
+    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+
+    const [meal] = hook.result.current.log.meals;
+    expect(meal.capturedWith).toBe("pot");
+    expect(meal.entries[0].foodItem).toMatchObject({
+      name: "Chicken adobo",
+      grams: 200,
+      quantity: 200,
+      potId: "88888888-8888-4888-8888-888888888888",
+      recipeId: "66666666-6666-4666-8666-666666666666"
+    });
   });
 
   it("copies another day onto this one and does not queue a copy offline", async () => {

@@ -17,6 +17,9 @@ import { accountRoutes } from "./modules/account/routes.js";
 import { diaryRoutes } from "./modules/diary/routes.js";
 import { foodRoutes } from "./modules/foods/routes.js";
 import { goalsRoutes } from "./modules/goals/routes.js";
+import { householdRoutes } from "./modules/household/routes.js";
+import { recipesRoutes } from "./modules/recipes/routes.js";
+import { weightRoutes } from "./modules/weight/routes.js";
 import type { NutritionProviderRegistry } from "./providers/nutrition/types.js";
 
 export type BuildAppOptions = {
@@ -158,6 +161,9 @@ export async function buildApp(
       providers: options.nutritionProviders,
     });
     await app.register(diaryRoutes, { db: options.db });
+    await app.register(householdRoutes, { db: options.db });
+    await app.register(recipesRoutes, { db: options.db });
+    await app.register(weightRoutes, { db: options.db });
     await app.register(accountRoutes, { db: options.db });
   }
 

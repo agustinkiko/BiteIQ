@@ -57,7 +57,6 @@ const deferredFeatures = [
   "planning",
   "water",
   "exercise",
-  "weightProgress",
   "aiProviderConfig",
   "weeklyAnalytics",
   "localFoodHistory"

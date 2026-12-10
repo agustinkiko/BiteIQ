@@ -12,6 +12,7 @@ import { ScreenTitle } from "@/components/ScreenTitle";
 import { DEVELOPMENT_PREVIEW, featureFlags } from "@/config/features";
 import { colors, radius, spacing } from "@/config/theme";
 import { EXPORT_FAILED_MESSAGE, EXPORT_SAVED_MESSAGE, ExportState, useExportData } from "@/hooks/useExportData";
+import { useHousehold } from "@/hooks/useHousehold";
 import { FoodSource, accountRepository } from "@/repositories/accountRepository";
 import { profileRepository } from "@/repositories/profileRepository";
 import { todayKey } from "@/services/dates";
@@ -50,6 +51,7 @@ export function MoreScreen({ navigation }: { navigation: any }) {
     enabled: Boolean(serverStateUserId)
   });
   const units = profileQuery.data?.measurementSystem;
+  const { household, isError: householdError } = useHousehold();
   const capturePreviewEnabled =
     featureFlags.mealPhoto.enabled ||
     featureFlags.barcode.enabled ||
@@ -58,6 +60,16 @@ export function MoreScreen({ navigation }: { navigation: any }) {
     featureFlags.naturalLanguageAi.enabled;
 
   const tracking: Row[] = [
+    {
+      icon: "people-outline",
+      title: "Household",
+      detail: household
+        ? `${household.name} · ${household.members.length} ${household.members.length === 1 ? "person" : "people"}`
+        : householdError
+          ? "Needs a connection"
+          : "Share recipes and pots",
+      onPress: () => navigation.navigate("Household")
+    },
     { icon: "flag-outline", title: "Goals", detail: goalSummary(goal, units), onPress: () => navigation.navigate("Goals") },
     {
       icon: "pie-chart-outline",
@@ -68,7 +80,7 @@ export function MoreScreen({ navigation }: { navigation: any }) {
     {
       icon: "shield-checkmark-outline",
       title: "Food sources",
-      detail: sourcesQuery.data ? sourcesSummary(sourcesQuery.data) : sourcesQuery.isError ? "Could not check" : "Checking…",
+      detail: sourcesQuery.data ? sourcesSummary(sourcesQuery.data, Boolean(household)) : sourcesQuery.isError ? "Could not check" : "Checking…",
       onPress: () => navigation.navigate("FoodSources")
     },
     ...(units ? [{ icon: "resize-outline" as const, title: "Units", detail: units === "metric" ? "Metric" : "Imperial" }] : []),
@@ -172,10 +184,16 @@ function exportDetail(state: ExportState): string {
   }
 }
 
-/** "USDA FoodData Central", or a plain note when the server has no food database. */
-function sourcesSummary(sources: FoodSource[]): string {
-  if (sources.length === 0) return "No food database on this server";
-  return sources.map((source) => (source.testData ? "Development test foods" : source.name)).join(" + ");
+/** "USDA + shared recipes", as on the board. Recipes are always searched; the databases come from the server. */
+function sourcesSummary(sources: FoodSource[], hasKitchen: boolean): string {
+  const recipes = hasKitchen ? "shared recipes" : "your recipes";
+  if (sources.length === 0) return `No food database · ${recipes}`;
+  return [...sources.map(shortSourceName), recipes].join(" + ");
+}
+
+function shortSourceName(source: FoodSource): string {
+  if (source.testData) return "Test foods";
+  return source.id === "usda" ? "USDA" : source.name;
 }
 
 /** "2,100 kcal · lose 0.5 kg/wk", in the person's units. */
