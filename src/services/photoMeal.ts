@@ -120,14 +120,6 @@ export function mealTimeTitle(mealType: MealType): string {
   return "Snack time";
 }
 
-export function mealTypeForNow(now = new Date()): MealType {
-  const hour = now.getHours();
-  if (hour < 10) return "breakfast";
-  if (hour < 15) return "lunch";
-  if (hour < 21) return "dinner";
-  return "snack";
-}
-
 export function mealLabel(mealType: MealType): string {
   return mealType === "snack" ? "Snack" : mealType.slice(0, 1).toUpperCase() + mealType.slice(1);
 }

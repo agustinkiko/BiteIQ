@@ -13,12 +13,14 @@ import { PressableScale } from "@/components/motion";
 import { Overline } from "@/components/Overline";
 import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
-import { EstimateBadge, SourceBadge } from "@/components/SourceBadge";
+import { EstimateBadge, KitchenBadge, SourceBadge } from "@/components/SourceBadge";
 import { noBrowserOutline } from "@/components/TextField";
 import { colors, fonts, gradients, radius, spacing } from "@/config/theme";
 import { useDayLog } from "@/hooks/useDayLog";
+import { useRecipes } from "@/hooks/useHousehold";
 import { createClientId } from "@/repositories/diaryRepository";
 import { FoodPortion, foodRepository } from "@/repositories/foodRepository";
+import { Recipe } from "@/repositories/householdRepository";
 import { formatAmount, mealPlural, mealWord } from "@/services/amounts";
 import { previewNutrition } from "@/services/foodEntry";
 import { useAppStore } from "@/store/useAppStore";
@@ -64,6 +66,10 @@ export function FoodSearchScreen({ navigation, route }: Props) {
     queryFn: ({ signal }) => foodRepository.usual(mealType, signal)
   });
   const usual: FoodPortion[] = usualFoods.data?.usual ?? [];
+  const recipes = useRecipes();
+  const recipeList: Recipe[] = recipes.data ?? [];
+  const needle = trimmed.toLowerCase();
+  const matchingRecipes = needle.length >= MIN_QUERY_LENGTH ? recipeList.filter((recipe) => recipe.name.toLowerCase().includes(needle)) : [];
   const recent: FoodPortion[] = usualFoods.data?.recent ?? [];
 
   // Typing does not send a request per key. Each new search cancels the one in flight.
@@ -141,6 +147,10 @@ export function FoodSearchScreen({ navigation, route }: Props) {
     }
   }
 
+  function openRecipe(recipe: Recipe) {
+    navigation.navigate("RecipePortion", { recipeId: recipe.id, date, mealType });
+  }
+
   function openQuickAdd(name?: string) {
     navigation.navigate("QuickAdd", { date, mealType, ...(name ? { name } : {}) });
   }
@@ -193,6 +203,7 @@ export function FoodSearchScreen({ navigation, route }: Props) {
         <>
           <View style={styles.chips}>
             <Chip icon="flash" label="Quick add" onPress={() => openQuickAdd()} />
+            <Chip icon="basket-outline" label="Recipes" onPress={() => navigation.navigate("Recipes", { mode: "log", date, mealType })} />
             <Chip icon="barcode-outline" label="Barcode" onPress={() => navigation.navigate("Barcode", { mealType, date })} />
           </View>
 
@@ -249,17 +260,61 @@ export function FoodSearchScreen({ navigation, route }: Props) {
         </>
       ) : null}
 
+      {matchingRecipes.length > 0 ? (
+        <Section title="Your kitchen's recipes">
+          <Card style={styles.list}>
+            {matchingRecipes.map((recipe, index) => (
+              <Pressable
+                key={recipe.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${recipe.name}, recipe`}
+                onPress={() => openRecipe(recipe)}
+                style={({ pressed }) => [styles.row, index > 0 ? styles.rowDivider : null, pressed ? styles.pressed : null]}
+              >
+                <View style={styles.rowCopy}>
+                  <AppText weight="700" numberOfLines={1}>{recipe.name}</AppText>
+                  <View style={styles.rowMeta}>
+                    <AppText variant="small" color={colors.muted} numberOfLines={1} style={styles.shrink}>
+                      {Math.round(Number(recipe.calorieTotal) / Number(recipe.servings))} kcal a serving
+                    </AppText>
+                    <KitchenBadge label={recipe.shared ? "Shared recipe" : "Your recipe"} />
+                  </View>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
+              </Pressable>
+            ))}
+          </Card>
+        </Section>
+      ) : null}
+
       {search.status === "done" && search.foods.length > 0 ? (
         <ResultList title="Results" foods={search.foods} onOpen={openFood} />
       ) : null}
 
-      {search.status === "done" && search.foods.length === 0 ? (
+      {search.status === "done" && search.foods.length === 0 && matchingRecipes.length === 0 ? (
         <>
           <View style={styles.noMatch}>
             <IconCircle icon="search" />
             <AppText variant="h1" style={styles.center}>No match for “{trimmed}”</AppText>
-            <AppText color={colors.muted} style={styles.center}>It's not in the food database yet.</AppText>
+            <AppText color={colors.muted} style={styles.center}>It's not in the food database or your kitchen's recipes yet.</AppText>
           </View>
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="Create it as a recipe"
+            onPress={() => navigation.navigate("NewRecipe", { name: trimmed, date, mealType })}
+            pressedScale={0.98}
+          >
+            <Card style={styles.action}>
+              <View style={styles.actionIcon}>
+                <Ionicons name="basket-outline" size={20} color={colors.primaryDeep} />
+              </View>
+              <View style={styles.flex}>
+                <AppText weight="700">Create it as a recipe</AppText>
+                <AppText variant="small" color={colors.muted}>Add it once, share with the kitchen.</AppText>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
+            </Card>
+          </PressableScale>
           <PressableScale accessibilityRole="button" accessibilityLabel="Quick add calories" onPress={() => openQuickAdd(trimmed)} pressedScale={0.98}>
             <Card style={styles.action}>
               <View style={styles.actionIcon}>

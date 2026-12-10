@@ -21,7 +21,7 @@ export const localDateSchema = z
     "Date is outside the supported range.",
   );
 
-const quantitySchema = z
+export const quantitySchema = z
   .union([z.string(), z.number().finite()])
   .transform((value, context) => {
     try {
@@ -87,6 +87,29 @@ export const createQuickAddSchema = z
 
 export const updateQuickAddSchema = z.object(quickAddValuesSchema).strict();
 
+const MAX_PORTION_GRAMS = 20_000;
+
+export const portionGramsSchema = z.number().finite().positive().max(MAX_PORTION_GRAMS);
+
+const portionValuesSchema = {
+  grams: portionGramsSchema,
+  mealType: mealTypeSchema,
+  consumedAt: z.string().datetime({ offset: true }),
+} as const;
+
+/** A portion of a saved recipe, weighed in grams. The app turns servings into grams. */
+export const createRecipePortionSchema = z
+  .object({ clientId: z.string().uuid(), recipeId: z.string().uuid(), ...portionValuesSchema })
+  .strict();
+
+/** A share of a cooked pot. It counts toward the grams taken from the pot. */
+export const createPotShareSchema = z
+  .object({ clientId: z.string().uuid(), potId: z.string().uuid(), ...portionValuesSchema })
+  .strict();
+
+/** Changes the grams or meal of a recipe portion or a pot share. */
+export const updatePortionSchema = z.object(portionValuesSchema).strict();
+
 export const copyDiarySchema = z
   .object({
     clientId: z.string().uuid(),
@@ -109,6 +132,9 @@ export type UpdateDiaryEntryInput = z.infer<typeof updateDiaryEntrySchema>;
 export type CreateQuickAddInput = z.infer<typeof createQuickAddSchema>;
 export type UpdateQuickAddInput = z.infer<typeof updateQuickAddSchema>;
 export type CopyDiaryInput = z.infer<typeof copyDiarySchema>;
+export type CreateRecipePortionInput = z.infer<typeof createRecipePortionSchema>;
+export type CreatePotShareInput = z.infer<typeof createPotShareSchema>;
+export type UpdatePortionInput = z.infer<typeof updatePortionSchema>;
 
 export interface DiarySourceSnapshot {
   provider: string | null;
@@ -171,7 +197,35 @@ export interface QuickAddDiaryEntryDto extends DiaryEntryCommon {
   consumedMilliliters: null;
 }
 
-export type DiaryEntryDto = FoodDiaryEntryDto | QuickAddDiaryEntryDto;
+/** A portion of a saved recipe, in grams. `recipeId` is null once the recipe is deleted. */
+export interface RecipeDiaryEntryDto extends DiaryEntryCommon {
+  kind: "recipe";
+  foodId: null;
+  recipeId: string | null;
+  servingSnapshot: null;
+  consumedGrams: string;
+  consumedMilliliters: null;
+}
+
+/**
+ * A share of a cooked pot, in grams. `potId` is null for a copy of a share
+ * (a copy is not taken from the pot again) and once the pot is deleted.
+ */
+export interface PotDiaryEntryDto extends DiaryEntryCommon {
+  kind: "pot";
+  foodId: null;
+  potId: string | null;
+  recipeId: string | null;
+  servingSnapshot: null;
+  consumedGrams: string;
+  consumedMilliliters: null;
+}
+
+export type DiaryEntryDto =
+  | FoodDiaryEntryDto
+  | QuickAddDiaryEntryDto
+  | RecipeDiaryEntryDto
+  | PotDiaryEntryDto;
 
 export interface PreviousMealDto {
   mealType: MealType;

@@ -3,13 +3,19 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 
 import { authClient } from "@/auth/authClient";
 import { defaultGoal, defaultUser } from "@/config/defaults";
+import { householdRepository } from "@/repositories/householdRepository";
 import { profileRepository } from "@/repositories/profileRepository";
 import { OnboardingScreen } from "@/screens/OnboardingScreen";
+import { useInviteStore } from "@/services/inviteLink";
 import { useAppStore } from "@/store/useAppStore";
 import { CalculatedGoal, StoredGoal, UserProfile } from "@/types/domain";
 
 jest.mock("@/auth/authClient", () => ({
   authClient: { useSession: jest.fn() }
+}));
+
+jest.mock("@/repositories/householdRepository", () => ({
+  householdRepository: { previewInvite: jest.fn(), join: jest.fn(), create: jest.fn() }
 }));
 
 jest.mock("@/repositories/profileRepository", () => {
@@ -556,5 +562,73 @@ describe("OnboardingScreen Penpot flow", () => {
     await waitFor(() => expect(repository.calculateGoal).toHaveBeenCalledTimes(1));
     expect(repository.calculateGoal.mock.calls[0][0].manualCalorieTargetKcal).toBe(1900);
     expect(await screen.findByText("The number you set")).toBeTruthy();
+  });
+
+  async function saveTarget() {
+    repository.calculateGoal.mockResolvedValue(formulaGoal);
+    await fillAboutYou();
+    fireEvent.press(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("A normal day for you");
+    fireEvent.press(screen.getByRole("button", { name: "Calculate my target" }));
+    fireEvent.press(await screen.findByRole("button", { name: "Save my target" }));
+    await screen.findByText("Who do you cook with?");
+  }
+
+  it("asks who the person cooks with as step 5 of 5 before finishing", async () => {
+    useInviteStore.setState({ token: undefined });
+    await saveTarget();
+
+    expect(screen.getByText("Step 5 of 5 · Household")).toBeTruthy();
+    expect(screen.queryByText(/Join .*'s kitchen/)).toBeNull();
+    expect(screen.getByRole("radio", { name: "Just me for now" }).props.accessibilityState).toMatchObject({ checked: true });
+    expect(useAppStore.getState().hasCompletedOnboarding).toBe(false);
+
+    fireEvent.press(screen.getByRole("button", { name: "Start tracking" }));
+    await waitFor(() => expect(useAppStore.getState().hasCompletedOnboarding).toBe(true));
+    expect(householdRepository.create).not.toHaveBeenCalled();
+    expect(householdRepository.join).not.toHaveBeenCalled();
+  });
+
+  it("starts a kitchen when the person picks it", async () => {
+    useInviteStore.setState({ token: undefined });
+    jest.mocked(householdRepository.create).mockResolvedValue({} as Awaited<ReturnType<typeof householdRepository.create>>);
+    await saveTarget();
+
+    fireEvent.press(screen.getByRole("radio", { name: "Start a new kitchen" }));
+    fireEvent.press(screen.getByRole("button", { name: "Start kitchen & start" }));
+
+    await waitFor(() => expect(useAppStore.getState().hasCompletedOnboarding).toBe(true));
+    expect(householdRepository.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers the inviter's kitchen first when the person came with an invite, and joins it", async () => {
+    const token = "a".repeat(43);
+    useInviteStore.setState({ token });
+    jest.mocked(householdRepository.previewInvite).mockResolvedValue({ kitchenName: "Our kitchen", inviterName: "Mia", memberCount: 2, recipeCount: 3, expiresAt: "2026-09-15T00:00:00.000Z" } as Awaited<ReturnType<typeof householdRepository.previewInvite>>);
+    jest.mocked(householdRepository.join).mockResolvedValue({} as Awaited<ReturnType<typeof householdRepository.join>>);
+    await saveTarget();
+
+    const join = await screen.findByRole("radio", { name: "Join Mia's kitchen" });
+    expect(join.props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.getByText("Our kitchen · 3 shared recipes")).toBeTruthy();
+    expect(screen.getByText("Your diary stays yours")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Join kitchen & start" }));
+
+    await waitFor(() => expect(useAppStore.getState().hasCompletedOnboarding).toBe(true));
+    expect(householdRepository.join).toHaveBeenCalledWith(token);
+    expect(useInviteStore.getState().token).toBeUndefined();
+  });
+
+  it("keeps the person on step 5 with the reason when joining fails", async () => {
+    const token = "b".repeat(43);
+    useInviteStore.setState({ token });
+    jest.mocked(householdRepository.previewInvite).mockResolvedValue({ kitchenName: "Our kitchen", inviterName: "Mia", memberCount: 2, recipeCount: 1, expiresAt: "2026-09-15T00:00:00.000Z" } as Awaited<ReturnType<typeof householdRepository.previewInvite>>);
+    jest.mocked(householdRepository.join).mockRejectedValue(new Error("This invite has already been used."));
+    await saveTarget();
+
+    fireEvent.press(await screen.findByRole("button", { name: "Join kitchen & start" }));
+
+    expect(await screen.findByText(/This invite has already been used\./)).toBeTruthy();
+    expect(useAppStore.getState().hasCompletedOnboarding).toBe(false);
   });
 });

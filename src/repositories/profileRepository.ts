@@ -58,6 +58,16 @@ export const profileRepository = {
     return response.goal;
   },
 
+  /** The Adaptive switch on Goals. On, each Monday's check-in suggests a new target. */
+  async setAdaptiveTarget(enabled: boolean): Promise<StoredGoal> {
+    const response = await apiRequest<GoalResponse>("/goals/adaptive", {
+      method: "PUT",
+      body: JSON.stringify({ enabled })
+    });
+    if (!response.goal) throw new Error("The saved goal was not returned.");
+    return response.goal;
+  },
+
   async calculateGoal(goal: GoalInput): Promise<CalculatedGoal> {
     const response = await apiRequest<CalculationResponse>("/goals/calculate", {
       method: "POST",

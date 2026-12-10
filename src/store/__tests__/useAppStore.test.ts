@@ -12,7 +12,6 @@ describe("useAppStore persistence boundary", () => {
       logs: {
         "2026-09-08": { date: "2026-09-08", meals: [], waterMl: 720, exercises: [] }
       },
-      weights: [{ id: "weight-a", date: "2026-09-08", weightKg: 80, createdAt: "2026-09-08T00:00:00.000Z" }],
       recentFoods: [{ foodId: "food-a", useCount: 3, lastUsedAt: "2026-09-08T00:00:00.000Z" }],
       cachedFoods: { "food-a": { id: "food-a" } as never }
     });
@@ -122,7 +121,6 @@ describe("useAppStore persistence boundary", () => {
       logs: {
         "2026-09-08": { date: "2026-09-08", meals: [], waterMl: 720, exercises: [] }
       },
-      weights: [{ id: "weight-a", date: "2026-09-08", weightKg: 80, createdAt: "2026-09-08T00:00:00.000Z" }],
       recentFoods: [{ foodId: "food-a", useCount: 3, lastUsedAt: "2026-09-08T00:00:00.000Z" }],
       cachedFoods: { "food-a": { id: "food-a" } as never },
       foodSourceConfig
@@ -142,7 +140,6 @@ describe("useAppStore persistence boundary", () => {
       goal: defaultGoal,
       waterGoalMl: defaultGoal.waterMl,
       logs: {},
-      weights: [],
       recentFoods: [],
       cachedFoods: {},
       foodSourceConfig

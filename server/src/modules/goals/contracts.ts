@@ -150,6 +150,10 @@ export const goalCalculationInputSchema = z
   .strict()
   .superRefine(validateGoal);
 
+export const adaptiveTargetSchema = z
+  .object({ enabled: z.boolean() })
+  .strict();
+
 export type ProfileInput = z.infer<typeof profileInputSchema>;
 export type ProfilePatch = z.infer<typeof profilePatchSchema>;
 export type GoalInput = z.infer<typeof goalInputSchema>;

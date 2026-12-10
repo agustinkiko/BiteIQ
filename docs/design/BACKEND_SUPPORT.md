@@ -33,6 +33,12 @@ grep -rnoE "app\.(get|post|put|patch|delete|all)\(\s*\"[^\"]+" src --include=*.t
 | Quick add | `POST /api/diary/:date/quick-add`, `PATCH /api/diary/quick-add/:id` |
 | Copy | `POST /api/diary/:date/copy`, `GET /api/diary/:date/previous-meals` |
 | Foods | `GET /api/foods/search`, `GET /api/foods/:id`, `GET /api/foods/usual`, `GET /api/foods/cooking-fats`, `GET /api/foods/barcode/:code` |
+| Household | `GET /api/household`, `POST /api/household`, `POST /api/household/invites`, `POST /api/household/invites/preview`, `POST /api/household/join`, `POST /api/household/leave`, `DELETE /api/household/members/:userId` |
+| Recipes | `GET /api/recipes`, `POST /api/recipes`, `GET /api/recipes/:id`, `DELETE /api/recipes/:id` |
+| Pots | `GET /api/pots`, `POST /api/pots`, `GET /api/pots/:id`, `POST /api/pots/:id/dismiss` |
+| Recipe and pot entries | `POST /api/diary/:date/recipe-portions`, `POST /api/diary/:date/pot-shares`, `PATCH /api/diary/portions/:id` |
+| Weigh-ins | `GET /api/weigh-ins?from=&to=`, `POST /api/weigh-ins`, `PATCH /api/weigh-ins/:id`, `DELETE /api/weigh-ins/:id`, `GET /api/weight/trend?from=&to=` |
+| Weekly check-in | `GET /api/check-ins/current`, `POST /api/check-ins/current`, `PUT /api/goals/adaptive` |
 | AI for photos | `GET /api/ai/settings`, `PUT /api/ai/settings`, `POST /api/ai/test`, `PUT /api/ai/usual-portions` |
 | Photos | `POST /api/photos/read`, `POST /api/photos/words`, `GET /api/photos/:id/thumbnail`, `DELETE /api/photos/:id` |
 
@@ -54,8 +60,9 @@ route that does not exist.
 | Activity, workouts choice, **Calculate my target** | F1.6 | `POST /api/goals/calculate` | Live |
 | Steep pace check, **Use 0.75 kg a week**, **Keep 1 kg a week** | F1.6b | `LOW_CALORIE_TARGET` warning (target under 1,200 kcal), confirmed on `PUT /api/goals` | Live |
 | **Save my target** | F1.7 | `PUT /api/goals` | Live |
-| "This gets smarter" note | F1.7 | No weigh-ins or burn estimate | Phase 6 |
-| **Join kitchen & start** | F1.8 | No households | Phase 5 |
+| "This gets smarter" note | F1.7 | `GET /api/check-ins/current` | Live |
+| **Join kitchen & start** | F1.8 | `POST /api/household/invites/preview`, then `POST /api/household/join` | Live |
+| **Start a new kitchen** | F1.8 | `POST /api/household` | Live |
 
 ## Flow 2: Sign in and recovery
 
@@ -80,10 +87,10 @@ route that does not exist.
 | "Cooked with?" chips | B4 | `GET /api/foods/cooking-fats`. The fat is a second diary entry. | Live |
 | **Quick add** | B3, E1, E2 | `POST /api/diary/:date/quick-add`. The entry has `kind: "quick_add"`. | Live |
 | **Quick add** from a photo | P3, P7, P8, P9 | `POST /api/diary/:date/quick-add` | Live |
-| **Create it as a recipe**, **Recipes** | E2, B3 | No recipes | Phase 5 |
+| **Create it as a recipe**, **Recipes** | E2, B3 | `GET /api/recipes`, `POST /api/recipes`, then `POST /api/diary/:date/recipe-portions` | Live |
 | Search is down, **Try search again** | E4 | `GET /api/foods/usual` still answers | Live |
 | Offline queue, "Not synced" | E3 | `clientId` on create makes a retry safe, for a food and for a quick add | Live |
-| "Shared pots update when you reconnect" note | E3 | No pots | Phase 5 |
+| "Shared pots update when you reconnect" note | E3 | `GET /api/pots`. A pot share is never queued offline. | Live |
 | **Barcode** | B3, P10 | `GET /api/foods/barcode/:code` looks the code up in Open Food Facts once, then serves it from the foods table | Live |
 | **Repeat Monday's** | B2 | `GET /api/diary/:date/previous-meals`, then `POST /api/diary/:date/copy` with `mealType` | Live |
 
@@ -95,23 +102,61 @@ which also returns the amount you last logged.
 
 | Step or button | Board | Server | Status |
 |---|---|---|---|
-| Household, members, **Invite someone** | H1 | No households or invites | Phase 5 |
-| **Save pot & tell Mia** | H2 | No recipes or pots | Phase 5 |
-| **Add my 300 g**, **Not tonight** | H3 | No pot shares | Phase 5 |
-| **Add to dinner** from a pot | H4 | No pot shares | Phase 5 |
+| Household, members | H1 | `GET /api/household` | Live |
+| **Invite someone** | H1 | `POST /api/household/invites`. The link works once and for 7 days. The server keeps only a hash of it. | Live |
+| Remove a member (owner only), **Leave kitchen** | H1 | `DELETE /api/household/members/:userId`, `POST /api/household/leave` | Live |
+| Open an invite link, **Join** | H1 | `POST /api/household/invites/preview`, `POST /api/household/join` | Live |
+| **Save pot & tell Mia** | H2 | `POST /api/pots` | Live |
+| Pot card, **Add my 300 g** | H3 | `GET /api/pots`, then `POST /api/diary/:date/pot-shares` | Live |
+| **Not tonight** | H3 | `POST /api/pots/:id/dismiss` | Live |
+| **Add to dinner** from a pot, grams, bowls or % of pot | H4 | `GET /api/pots/:id`, `POST /api/diary/:date/pot-shares` | Live |
+
+Others see each share as grams only. A share cannot take more than is
+left in the pot.
 
 ## Flow 5: Recipes
 
-No recipe screen is designed yet. Every step needs phase 5.
+Penpot has no recipe boards. The app follows the flow map.
+
+| Step or button | Board | Server | Status |
+|---|---|---|---|
+| Recipe list | Not designed | `GET /api/recipes` | Live |
+| New recipe: name, ingredients, servings and weight | Not designed | `GET /api/foods/search`, `POST /api/recipes` | Live |
+| Log a portion | Not designed | `GET /api/recipes/:id`, `POST /api/diary/:date/recipe-portions` | Live |
+| Cook it as a shared pot | H2 | `POST /api/pots` | Live |
+| Edit a recipe | Not designed | None | Later |
 
 ## Flow 6: Weekly check-in
 
 | Step or button | Board | Server | Status |
 |---|---|---|---|
-| Trend weight, burn estimate | B5 | No weigh-ins | Phase 6 |
-| **Accept**, **Keep 2,100** | B5 | No check-in | Phase 6 |
-| "Adaptive" switch, Weekly check-in row | C4 | No check-in | Phase 6 |
-| Progress tab | Tab bar | No weigh-ins | Phase 6 |
+| Weigh-in, **Log weight** | Progress | `POST /api/weigh-ins` with `clientId`. A second weight for a day replaces it. | Live |
+| Edit, delete a weigh-in | Not designed | `PATCH /api/weigh-ins/:id`, `DELETE /api/weigh-ins/:id` | Live |
+| Progress tab: chart, recent weigh-ins | Tab bar | `GET /api/weight/trend`, `GET /api/weigh-ins` | Live |
+| Trend weight, burn estimate | B5 | `GET /api/check-ins/current` | Live |
+| Not enough data | B5 | `estimate.missing` on `GET /api/check-ins/current` | Live |
+| **Accept**, **Keep 2,100** | B5 | `POST /api/check-ins/current`. Accept saves the target in the same step. | Live |
+| "Adaptive" switch | C4 | `PUT /api/goals/adaptive` | Live |
+| Weekly check-in row | C4 | Opens B5 | Live |
+| Check-in card on Today | Not designed | `due` on `GET /api/check-ins/current` | Live |
+
+How the numbers are made:
+
+- **Trend weight** moves 10% of the way to each day's scale weight. Days
+  without a weigh-in use a straight line between the weigh-ins around them.
+- **Burn estimate** = average daily intake − trend change × 7,700 kcal per
+  kg ÷ days. It reads the last 28 days and needs 10 days with food logged
+  and 2 weigh-ins at least 10 days apart. The measured burn is held within
+  30% of the formula burn (and 1,200 to 5,000 kcal), then averaged half and
+  half with the formula burn.
+- **Suggested target** = burn + the goal's pace × 7,700 ÷ 7. It moves at
+  most 150 kcal a week, never goes under 1,200 kcal and is rounded to 5.
+- **Due** means Adaptive is on and this week, which starts Monday in the
+  profile's timezone, has no answer yet.
+- **First weigh-in.** Saving a goal logs its current weight for today when
+  it differs from the latest weigh-in, so onboarding gives the first one.
+  Migration 0005 gives each existing goal one, dated the day it was made.
+  Weigh-ins keep the goal's current weight equal to the latest one.
 
 ## Flow 7: Diary and edits
 
@@ -125,7 +170,8 @@ No recipe screen is designed yet. Every step needs phase 5.
 | Copy a day | C2 (copy icon) | `POST /api/diary/:date/copy` | Live |
 | Edit or delete a quick add | Not designed | `PATCH /api/diary/quick-add/:id`, `DELETE /api/diary/entries/:id` | Live |
 | Nutrition | C3 | Totals come from the diary day | Live |
-| "Shared pot" badge | C2 | No pots | Phase 5 |
+| "Shared pot" badge, edit or delete a share | C2 | `PATCH /api/diary/portions/:id`, `DELETE /api/diary/entries/:id`. The grams go back to the pot. | Live |
+| Copy a day with a pot share | C2 | `POST /api/diary/:date/copy`. The copy takes nothing from the pot. | Live |
 
 ## Flow 8: Account and data
 
@@ -134,8 +180,8 @@ No recipe screen is designed yet. Every step needs phase 5.
 | Goals: target, goal, pace, macros | C4 | `GET /api/goals`, `PUT /api/goals` | Live |
 | Units | C5 | `PATCH /api/me` | Live |
 | **Sign out** | C5 | `/api/auth/sign-out` | Live |
-| Household | C5 | No households | Phase 5 |
-| Food sources | C5 | USDA search is live. No settings route. | Phase 5 |
+| Household | C5 | `GET /api/household` | Live |
+| Food sources | C5 | Read only: USDA and the kitchen's recipes. No settings route. | Live |
 | **Export my data** | C5 | No export | Phase 7 |
 | **Delete account** | C5 | No delete | Phase 7 |
 | AI for photos | C5, M2 | `GET /api/ai/settings`, `PUT /api/ai/settings`, `POST /api/ai/test`. The key is encrypted and never returned. | Live |
@@ -179,12 +225,12 @@ person's words and usual portions, and nothing else.
 Penpot has 42 phone screens. To count them, run
 `ls docs/design/penpot | grep -vcE "^(Flow|Tokens)"`.
 
-- **19 screens need only live routes:** B4, C3, E1, E4, F1.4, F1.5, F1.6,
-  F1.6b, M2 and P1 to P10.
-- **11 screens work in part:** B1, B2, B3, C1, C2, C4, C5, E2, E3, F1.1
-  and F1.7. The tables above name the part that waits.
-- **12 screens wait for phases 5 to 10:** B5, F1.2, F1.3, F1.8, H1 to H4,
-  M1 and M3 to M5.
+- **32 screens need only live routes:** B2, B3, B4, B5, C2, C3, C4, E1,
+  E2, E3, E4, F1.4, F1.5, F1.6, F1.6b, F1.7, F1.8, H1 to H4, M2 and P1 to
+  P10.
+- **4 screens work in part:** B1, C1, C5 and F1.1. The tables above name
+  the part that waits.
+- **6 screens wait for phases 7 to 10:** F1.2, F1.3, M1 and M3 to M5.
 
-The tab bar on B2, C2, C5, E1 and E3 shows **Snap** and **Progress**
-(phase 6). The app hides **Progress** until phase 6 ships.
+The tab bar on B2, C2, C5, E1 and E3 shows **Snap** and **Progress**. Both
+are live.

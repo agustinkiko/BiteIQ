@@ -9,7 +9,7 @@ import { PressableScale, Reveal } from "@/components/motion";
 import { ProgressBar } from "@/components/ProgressBar";
 import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
-import { EstimateBadge } from "@/components/SourceBadge";
+import { EstimateBadge, KitchenBadge } from "@/components/SourceBadge";
 import { WeekStrip } from "@/components/WeekStrip";
 import { waterServingMl } from "@/config/defaults";
 import { featureFlags } from "@/config/features";
@@ -76,6 +76,10 @@ export function DiaryScreen({ navigation }: any) {
   function editEntry(meal: Meal, entry: MealEntry) {
     if (meal.capturedWith === "quick") {
       navigation.navigate("QuickAdd", { date, mealType: meal.mealType, mealId: meal.id, entryId: entry.id });
+      return;
+    }
+    if (meal.capturedWith === "recipe" || meal.capturedWith === "pot") {
+      navigation.navigate("RecipePortion", { date, mealType: meal.mealType, mealId: meal.id, entryId: entry.id });
       return;
     }
     navigation.navigate("FoodDetail", {
@@ -251,6 +255,8 @@ function MealSection({
                       {formatServing(entry)}
                     </AppText>
                   )}
+                  {meal.capturedWith === "pot" ? <KitchenBadge label="Shared pot" /> : null}
+                  {meal.capturedWith === "recipe" ? <KitchenBadge label="Recipe" /> : null}
                   {meal.pendingSync ? (
                     <View style={styles.waiting}>
                       <Ionicons name="time-outline" size={14} color={colors.subtle} />

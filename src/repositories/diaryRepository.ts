@@ -71,7 +71,28 @@ export type QuickAddDiaryEntry = DiaryEntryCommon & {
   consumedMilliliters: null;
 };
 
-export type DiaryEntry = FoodDiaryEntry | QuickAddDiaryEntry;
+/** A portion of a saved recipe, in grams. `recipeId` is null once the recipe is deleted. */
+export type RecipeDiaryEntry = DiaryEntryCommon & {
+  kind: "recipe";
+  foodId: null;
+  recipeId: string | null;
+  servingSnapshot: null;
+  consumedGrams: string;
+  consumedMilliliters: null;
+};
+
+/** A share of a shared pot, in grams. A copied share has no `potId`: it was not taken from the pot. */
+export type PotDiaryEntry = DiaryEntryCommon & {
+  kind: "pot";
+  foodId: null;
+  potId: string | null;
+  recipeId: string | null;
+  servingSnapshot: null;
+  consumedGrams: string;
+  consumedMilliliters: null;
+};
+
+export type DiaryEntry = FoodDiaryEntry | QuickAddDiaryEntry | RecipeDiaryEntry | PotDiaryEntry;
 
 export type DiaryDay = {
   localDate: string;
@@ -111,6 +132,16 @@ export type QuickAddValues = {
 export type CreateQuickAdd = QuickAddValues & {
   clientId?: string;
 };
+
+/** A recipe portion or a pot share, always in grams. */
+export type PortionValues = {
+  grams: number;
+  mealType: MealType;
+  consumedAt: string;
+};
+
+export type CreateRecipePortion = PortionValues & { clientId?: string; recipeId: string };
+export type CreatePotShare = PortionValues & { clientId: string; potId: string };
 
 export type CopyDiary = {
   clientId: string;
@@ -200,6 +231,58 @@ export const diaryRepository = {
       const response = await apiRequest<DiaryResponse>(
         `/diary/quick-add/${encodeURIComponent(entryId)}`,
         { method: "PATCH", body: JSON.stringify(quickAddBody(input)) }
+      );
+      return response.diary;
+    } catch (error) {
+      if (isNotFound(error)) return null;
+      throw error;
+    }
+  },
+
+  async createRecipePortion(date: string, input: CreateRecipePortion): Promise<DiaryDay> {
+    const response = await apiRequest<DiaryResponse>(
+      `/diary/${encodeURIComponent(date)}/recipe-portions`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          clientId: input.clientId ?? createClientId(),
+          recipeId: input.recipeId,
+          grams: input.grams,
+          mealType: input.mealType,
+          consumedAt: input.consumedAt
+        })
+      }
+    );
+    return response.diary;
+  },
+
+  /** Takes grams from a pot. The server refuses more than is left. */
+  async createPotShare(date: string, input: CreatePotShare): Promise<DiaryDay> {
+    const response = await apiRequest<DiaryResponse>(
+      `/diary/${encodeURIComponent(date)}/pot-shares`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          clientId: input.clientId,
+          potId: input.potId,
+          grams: input.grams,
+          mealType: input.mealType,
+          consumedAt: input.consumedAt
+        })
+      }
+    );
+    return response.diary;
+  },
+
+  /** Changes the grams or meal of a recipe portion or a pot share. */
+  async updatePortion(entryId: string, input: PortionValues): Promise<DiaryDay | null> {
+    try {
+      const response = await apiRequest<DiaryResponse>(
+        `/diary/portions/${encodeURIComponent(entryId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ grams: input.grams, mealType: input.mealType, consumedAt: input.consumedAt })
+        }
       );
       return response.diary;
     } catch (error) {

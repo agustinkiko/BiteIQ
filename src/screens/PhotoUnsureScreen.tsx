@@ -6,7 +6,7 @@ import { ChoiceCard, PhotoBanner } from "@/components/PhotoParts";
 import { Screen } from "@/components/Screen";
 import { colors, spacing } from "@/config/theme";
 import { todayKey } from "@/services/dates";
-import { mealTypeForNow } from "@/services/photoMeal";
+import { mealTypeForNow } from "@/services/meals";
 import { usePhotoSession } from "@/store/usePhotoSession";
 import { RootStackParamList } from "@/types/navigation";
 

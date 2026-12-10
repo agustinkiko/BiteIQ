@@ -7,6 +7,7 @@ import { clearUserSessionData } from "@/auth/sessionCleanup";
 import {
   CaptureMethod,
   DiaryDay,
+  DiaryEntry,
   DiaryEntryValues,
   QuickAddValues,
   createClientId,
@@ -33,6 +34,7 @@ import {
 
 export const OFFLINE_EDIT_MESSAGE = "Reconnect to edit or delete this entry.";
 export const OFFLINE_COPY_MESSAGE = "Reconnect to copy food from another day.";
+export const OFFLINE_POT_MESSAGE = "Shared pots need a connection. Reconnect to log your share.";
 export const OFFLINE_SYNC_INTERVAL_MS = 5_000;
 
 export class OfflineDiaryMutationError extends Error {
@@ -51,6 +53,7 @@ type CreateSelection = FoodSelection & {
 };
 type UpdateSelection = FoodSelection & { mealType: MealType };
 export type QuickAddInput = Omit<QuickAddValues, "consumedAt">;
+export type PortionInput = { grams: number; mealType: MealType };
 
 const NO_QUEUED_CREATES: OfflineCreate[] = [];
 
@@ -147,6 +150,61 @@ export function useServerDayLog(date: string) {
     }
   }
 
+  /** A recipe portion. Like a food, it waits on this phone when there is no connection. */
+  async function createRecipePortion(
+    values: PortionInput & { recipeId: string; clientId: string },
+    preview: PendingPreview
+  ) {
+    if (!userId) throw new Error("Sign in to add food.");
+    const sessionEpoch = captureUserSessionEpoch(userId);
+    const input = { ...values, consumedAt: noonInTimeZone(date, timezone) };
+    try {
+      const day = await diaryRepository.createRecipePortion(date, input);
+      replaceDay(day, sessionEpoch);
+      return { queued: false as const, day };
+    } catch (error) {
+      if (!isUserSessionEpochCurrent(userId, sessionEpoch)) throw error;
+      if (!isOfflineError(error)) throw error;
+      if (!isQueued(userId, input.clientId)) {
+        useOfflineStore.getState().enqueueRecipePortion(userId, date, input, preview);
+      }
+      return { queued: true as const };
+    }
+  }
+
+  /** A share of a pot. It never waits offline: the pot could run out meanwhile. */
+  async function createPotShare(values: PortionInput & { potId: string; clientId: string }) {
+    if (!userId) throw new Error("Sign in to add food.");
+    const sessionEpoch = captureUserSessionEpoch(userId);
+    try {
+      const day = await diaryRepository.createPotShare(date, {
+        ...values,
+        consumedAt: noonInTimeZone(date, timezone)
+      });
+      replaceDay(day, sessionEpoch);
+      return day;
+    } catch (error) {
+      if (isOfflineError(error)) throw new OfflineDiaryMutationError(OFFLINE_POT_MESSAGE);
+      throw error;
+    }
+  }
+
+  async function updatePortion(entryId: string, values: PortionInput) {
+    if (!userId) throw new Error("Sign in to edit food.");
+    const sessionEpoch = captureUserSessionEpoch(userId);
+    try {
+      const day = await diaryRepository.updatePortion(entryId, {
+        ...values,
+        consumedAt: noonInTimeZone(date, timezone)
+      });
+      if (day) replaceDay(day, sessionEpoch);
+      return day;
+    } catch (error) {
+      if (isOfflineError(error)) throw new OfflineDiaryMutationError();
+      throw error;
+    }
+  }
+
   async function updateQuickAdd(entryId: string, values: QuickAddInput) {
     if (!userId) throw new Error("Sign in to edit food.");
     const sessionEpoch = captureUserSessionEpoch(userId);
@@ -233,8 +291,11 @@ export function useServerDayLog(date: string) {
     isOffline: query.isError && Boolean(day),
     createEntry,
     createQuickAdd,
+    createRecipePortion,
+    createPotShare,
     updateEntry,
     updateQuickAdd,
+    updatePortion,
     deleteEntry,
     copyFrom
   };
@@ -258,7 +319,7 @@ function mapPendingCreate(queued: OfflineCreate): Meal {
     id,
     title: preview.name,
     mealType: queued.input.mealType,
-    capturedWith: quickAdd ? "quick" : "search",
+    capturedWith: quickAdd ? "quick" : queued.kind === "recipe" ? "recipe" : "search",
     capturedAt: queued.input.consumedAt,
     pendingSync: true,
     entries: [
@@ -375,7 +436,7 @@ export function mapDiarySummary(day: DiaryDay | undefined): NutritionEstimate {
   };
 }
 
-function mapDiaryEntry(entry: DiaryDay["entries"][number]): Meal {
+function mapDiaryEntry(entry: DiaryEntry): Meal {
   const quickAdd = entry.kind === "quick_add";
   const provenance: ProvenanceSource[] = [quickAdd ? "manual_entry" : "nutrition_database"];
   const nutrition: NutritionEstimate = {
@@ -396,7 +457,7 @@ function mapDiaryEntry(entry: DiaryDay["entries"][number]): Meal {
     id: entry.id,
     title: entry.foodNameSnapshot,
     mealType: entry.mealType,
-    capturedWith: quickAdd ? "quick" : entry.captureMethod ? capturedWith[entry.captureMethod] : "search",
+    capturedWith: captureMode(entry),
     capturedAt: entry.consumedAt,
     ...(entry.photoId ? { photoId: entry.photoId } : {}),
     entries: [
@@ -407,15 +468,7 @@ function mapDiaryEntry(entry: DiaryDay["entries"][number]): Meal {
           id: entry.id,
           name: entry.foodNameSnapshot,
           ...(entry.brandSnapshot ? { brand: entry.brandSnapshot } : {}),
-          ...(entry.kind === "quick_add"
-            ? { servingSize: ESTIMATE_LABEL, quantity: 1 }
-            : {
-                servingSize: entry.servingSnapshot.name,
-                quantity: finiteNumber(entry.quantity),
-                ...(entry.consumedGrams ? { grams: finiteNumber(entry.consumedGrams) } : {}),
-                ...(entry.foodId ? { sourceFoodId: entry.foodId } : {}),
-                servingId: entry.servingSnapshot.id
-              }),
+          ...amountFields(entry),
           nutrition,
           confidence: 1,
           provenance
@@ -423,6 +476,46 @@ function mapDiaryEntry(entry: DiaryDay["entries"][number]): Meal {
       }
     ]
   };
+}
+
+function captureMode(entry: DiaryEntry): Meal["capturedWith"] {
+  switch (entry.kind) {
+    case "quick_add":
+      return "quick";
+    case "recipe":
+      return "recipe";
+    case "pot":
+      return "pot";
+    default:
+      return entry.captureMethod ? capturedWith[entry.captureMethod] : "search";
+  }
+}
+
+/** How much was eaten, in the shape the screens read: a serving and how many, or grams. */
+function amountFields(entry: DiaryEntry) {
+  switch (entry.kind) {
+    case "quick_add":
+      return { servingSize: ESTIMATE_LABEL, quantity: 1 };
+    case "recipe":
+    case "pot": {
+      const grams = finiteNumber(entry.consumedGrams);
+      return {
+        servingSize: "1 g",
+        quantity: grams,
+        grams,
+        ...(entry.recipeId ? { recipeId: entry.recipeId } : {}),
+        ...(entry.kind === "pot" && entry.potId ? { potId: entry.potId } : {})
+      };
+    }
+    default:
+      return {
+        servingSize: entry.servingSnapshot.name,
+        quantity: finiteNumber(entry.quantity),
+        ...(entry.consumedGrams ? { grams: finiteNumber(entry.consumedGrams) } : {}),
+        ...(entry.foodId ? { sourceFoodId: entry.foodId } : {}),
+        servingId: entry.servingSnapshot.id
+      };
+  }
 }
 
 const capturedWith: Record<CaptureMethod, CaptureMode> = {

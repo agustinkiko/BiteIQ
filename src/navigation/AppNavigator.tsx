@@ -17,14 +17,19 @@ import { useOfflineDiaryLifecycle } from "@/hooks/useServerDayLog";
 import { AiSettings, aiKeys } from "@/repositories/aiRepository";
 import { AiSettingsScreen } from "@/screens/AiSettingsScreen";
 import { BarcodeScreen } from "@/screens/BarcodeScreen";
+import { CheckInScreen } from "@/screens/CheckInScreen";
 import { DiaryScreen } from "@/screens/DiaryScreen";
 import { ExerciseScreen } from "@/screens/ExerciseScreen";
 import { FoodDetailScreen } from "@/screens/FoodDetailScreen";
 import { FoodSearchScreen } from "@/screens/FoodSearchScreen";
 import { GoalsScreen } from "@/screens/GoalsScreen";
 import { HomeScreen } from "@/screens/HomeScreen";
+import { HouseholdScreen } from "@/screens/HouseholdScreen";
+import { JoinKitchenScreen } from "@/screens/JoinKitchenScreen";
 import { MealDetailScreen } from "@/screens/MealDetailScreen";
 import { MoreScreen } from "@/screens/MoreScreen";
+import { NewPotScreen } from "@/screens/NewPotScreen";
+import { NewRecipeScreen } from "@/screens/NewRecipeScreen";
 import { NoAiScreen } from "@/screens/NoAiScreen";
 import { NutritionScreen } from "@/screens/NutritionScreen";
 import { OnboardingScreen } from "@/screens/OnboardingScreen";
@@ -35,10 +40,14 @@ import { PhotoQueueScreen } from "@/screens/PhotoQueueScreen";
 import { PhotoReadingScreen } from "@/screens/PhotoReadingScreen";
 import { PhotoUnsureScreen } from "@/screens/PhotoUnsureScreen";
 import { PhotoWordsScreen } from "@/screens/PhotoWordsScreen";
+import { PotShareScreen } from "@/screens/PotShareScreen";
 import { ProgressScreen } from "@/screens/ProgressScreen";
 import { QuickAddScreen } from "@/screens/QuickAddScreen";
+import { RecipePortionScreen } from "@/screens/RecipePortionScreen";
+import { RecipesScreen } from "@/screens/RecipesScreen";
+import { WeighInScreen } from "@/screens/WeighInScreen";
 import { todayKey } from "@/services/dates";
-import { mealTypeForNow } from "@/services/photoMeal";
+import { mealTypeForNow } from "@/services/meals";
 import { useAppStore } from "@/store/useAppStore";
 import { MealType } from "@/types/domain";
 import { MainTabParamList, RootStackParamList } from "@/types/navigation";
@@ -74,6 +83,15 @@ export function AppNavigator() {
       <Stack.Screen name="Nutrition" component={NutritionScreen} />
       {featureFlags.exercise.enabled ? <Stack.Screen name="Exercise" component={ExerciseScreen} /> : null}
       <Stack.Screen name="Goals" component={GoalsScreen} />
+      <Stack.Screen name="Household" component={HouseholdScreen} />
+      <Stack.Screen name="JoinKitchen" component={JoinKitchenScreen} />
+      <Stack.Screen name="Recipes" component={RecipesScreen} />
+      <Stack.Screen name="NewRecipe" component={NewRecipeScreen} />
+      <Stack.Screen name="RecipePortion" component={RecipePortionScreen} />
+      <Stack.Screen name="NewPot" component={NewPotScreen} />
+      <Stack.Screen name="PotShare" component={PotShareScreen} />
+      <Stack.Screen name="WeighIn" component={WeighInScreen} />
+      <Stack.Screen name="CheckIn" component={CheckInScreen} />
     </Stack.Navigator>
   );
 }
@@ -119,7 +137,7 @@ function MainTabs() {
           )
         })}
       />
-      {featureFlags.weightProgress.enabled ? <Tabs.Screen name="Progress" component={ProgressScreen} /> : null}
+      <Tabs.Screen name="Progress" component={ProgressScreen} />
       <Tabs.Screen name="More" component={MoreScreen} />
     </Tabs.Navigator>
   );

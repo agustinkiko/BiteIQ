@@ -19,8 +19,7 @@ import {
   RecentFood,
   StoredGoal,
   User,
-  UserProfile,
-  WeightEntry
+  UserProfile
 } from "@/types/domain";
 
 type AppState = {
@@ -36,7 +35,6 @@ type AppState = {
   logs: Record<string, DailyLog>;
   /** The day every diary/dashboard surface is currently showing. */
   selectedDate: string;
-  weights: WeightEntry[];
   recentFoods: RecentFood[];
   foodSourceConfig: FoodSourceConfig;
   /**
@@ -69,9 +67,6 @@ type AppState = {
   removeExercise: (date: string, exerciseId: string) => void;
   setSteps: (date: string, steps: number) => void;
 
-  logWeight: (weightKg: number, date?: string) => void;
-  removeWeight: (id: string) => void;
-
   recordFoodUse: (foodId: string) => void;
 
   resetDiary: () => void;
@@ -99,7 +94,6 @@ export const useAppStore = create<AppState>()(
       // restore legacy development meals into the signed-in diary.
       logs: {},
       selectedDate: todayKey(),
-      weights: [],
       recentFoods: [],
       foodSourceConfig: defaultFoodSourceConfig,
       cachedFoods: {},
@@ -136,7 +130,6 @@ export const useAppStore = create<AppState>()(
             waterGoalMl: defaultGoal.waterMl,
             logs: {},
             selectedDate: todayKey(),
-            weights: [],
             recentFoods: [],
             cachedFoods: {}
           };
@@ -267,18 +260,6 @@ export const useAppStore = create<AppState>()(
           return { logs: { ...state.logs, [date]: { ...log, steps } } };
         }),
 
-      logWeight: (weightKg, date) =>
-        set((state) => {
-          const key = date || todayKey();
-          const entry: WeightEntry = { id: localId("wt"), date: key, weightKg, createdAt: new Date().toISOString() };
-          // One weigh-in per day; a second entry replaces the first.
-          const weights = [...state.weights.filter((item) => item.date !== key), entry].sort((a, b) => a.date.localeCompare(b.date));
-          const goal = state.goal.startWeightKg ? state.goal : { ...state.goal, startWeightKg: weightKg };
-          return { weights, goal };
-        }),
-
-      removeWeight: (id) => set((state) => ({ weights: state.weights.filter((item) => item.id !== id) })),
-
       recordFoodUse: (foodId) =>
         set((state) => {
           const now = new Date().toISOString();
@@ -289,7 +270,7 @@ export const useAppStore = create<AppState>()(
           return { recentFoods: recentFoods.slice(-200) };
         }),
 
-      resetDiary: () => set({ logs: {}, weights: [], recentFoods: [] })
+      resetDiary: () => set({ logs: {}, recentFoods: [] })
     }),
     {
       name: "biteiq-store-v1",

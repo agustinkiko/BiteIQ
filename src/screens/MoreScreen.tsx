@@ -11,11 +11,12 @@ import { Screen } from "@/components/Screen";
 import { ScreenTitle } from "@/components/ScreenTitle";
 import { DEVELOPMENT_PREVIEW, featureFlags } from "@/config/features";
 import { colors, radius, spacing } from "@/config/theme";
+import { useHousehold } from "@/hooks/useHousehold";
+import { useAiSettings } from "@/hooks/usePhotoLogging";
+import { AiSettings } from "@/repositories/aiRepository";
 import { profileRepository } from "@/repositories/profileRepository";
 import { todayKey } from "@/services/dates";
 import { poundsFromKilograms } from "@/services/goalPresentation";
-import { useAiSettings } from "@/hooks/usePhotoLogging";
-import { AiSettings } from "@/repositories/aiRepository";
 import { useAppStore } from "@/store/useAppStore";
 import { Goal, MeasurementSystem } from "@/types/domain";
 
@@ -27,7 +28,7 @@ type Row = {
   onPress?: () => void;
 };
 
-/** Me, after the Penpot board C5. The plan, household and data-rights rows come in later phases. */
+/** Me, after the Penpot board C5. The plan and data-rights rows come in later phases. */
 export function MoreScreen({ navigation }: { navigation: any }) {
   const queryClient = useQueryClient();
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -43,28 +44,32 @@ export function MoreScreen({ navigation }: { navigation: any }) {
   });
   const units = profileQuery.data?.measurementSystem;
   const aiSettings = useAiSettings().data;
+  const { household, isError: householdError } = useHousehold();
 
   const tracking: Row[] = [
+    {
+      icon: "people-outline",
+      title: "Household",
+      detail: household
+        ? `${household.name} · ${household.members.length} ${household.members.length === 1 ? "person" : "people"}`
+        : householdError
+          ? "Needs a connection"
+          : "Share recipes and pots",
+      onPress: () => navigation.navigate("Household")
+    },
     { icon: "flag-outline", title: "Goals", detail: goalSummary(goal, units), onPress: () => navigation.navigate("Goals") },
+    { icon: "camera-outline", title: "AI for photos", detail: aiSummary(aiSettings), onPress: () => navigation.navigate("AiSettings") },
     {
       icon: "pie-chart-outline",
       title: "Nutrition",
       detail: "Daily nutrients, macro split, and 7-day calories",
       onPress: () => navigation.navigate("Nutrition", { date: selectedDate || todayKey() })
     },
+    { icon: "shield-checkmark-outline", title: "Food sources", detail: household ? "USDA + shared recipes" : "USDA + your recipes" },
     ...(units ? [{ icon: "resize-outline" as const, title: "Units", detail: units === "metric" ? "Metric" : "Imperial" }] : []),
     ...(featureFlags.exercise.enabled
       ? [{ icon: "barbell-outline" as const, title: "Exercise", detail: DEVELOPMENT_PREVIEW, onPress: () => navigation.navigate("Exercise", { date: selectedDate || todayKey() }) }]
       : [])
-  ];
-
-  const settings: Row[] = [
-    {
-      icon: "camera-outline",
-      title: "AI for photos",
-      detail: aiSummary(aiSettings),
-      onPress: () => navigation.navigate("AiSettings")
-    }
   ];
 
   async function handleSignOut() {
@@ -101,7 +106,6 @@ export function MoreScreen({ navigation }: { navigation: any }) {
       />
 
       <RowCard rows={tracking} />
-      <RowCard rows={settings} />
 
       <View style={styles.footer}>
         <AppText weight="700">No ads. No data selling.</AppText>

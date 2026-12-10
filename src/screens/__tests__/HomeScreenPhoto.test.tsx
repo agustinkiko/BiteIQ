@@ -5,7 +5,7 @@ import { useDayLog } from "@/hooks/useDayLog";
 import { HomeScreen } from "@/screens/HomeScreen";
 import { todayKey } from "@/services/dates";
 import { emptyNutrition } from "@/services/nutritionMath";
-import { mealTypeForNow } from "@/services/photoMeal";
+import { mealTypeForNow } from "@/services/meals";
 import { usePhotoQueue } from "@/store/usePhotoQueue";
 import { usePhotoSession } from "@/store/usePhotoSession";
 import { fakeApi, ok } from "@/test-support/photoKit";
