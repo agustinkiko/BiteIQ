@@ -225,6 +225,8 @@ Anthropic, OpenAI, or an OpenAI-compatible server such as Ollama.
 | **Approve**, **Deny** | M4 | `POST /api/oauth/requests/:id/decision`, then `POST /api/oauth/token` from the assistant | Live (phase 9) |
 | The assistant reads and logs food, and reads weight | None | `POST /api/mcp`: 10 tools | Live (phase 9) |
 | "By assistant" mark | C2, E1 | `GET /api/diary/:date` returns `assistant` on each entry | Live (phase 9) |
+| The assistant changes a recipe portion or pot share | None | `edit_entry` uses the same rule as `PATCH /api/diary/portions/:id`: a share only grows by what is left in the pot. `delete_entry` gives a share's grams back. | Live (phase 9) |
+| The assistant changes the calorie target | None | `set_calorie_target` saves it as the person's own number, as the Goals screen and an accepted check-in do. Adaptive stays as it was. | Live (phase 9) |
 | Activity list | M5 | `GET /api/assistants/activity` | Live (phase 9) |
 | **Undo** | M5 | `POST /api/assistants/activity/:id/undo` | Live (phase 9) |
 | **Allow** | M5 | `POST /api/assistants/activity/:id/allow` | Live (phase 9) |

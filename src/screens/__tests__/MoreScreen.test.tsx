@@ -107,6 +107,16 @@ it("shows calories alone when no pace is stored", () => {
   expect(screen.getByText("1,731 kcal")).toBeTruthy();
 });
 
+it("orders the rows as on C5: Household, Goals, Nutrition, Assistants, Food sources", async () => {
+  renderMore();
+  await screen.findByText("Connect an AI assistant");
+  const titles = ["Household", "Goals", "Nutrition", "Assistants", "Food sources"];
+  const order = screen.UNSAFE_root.findAll((node) => typeof node.props.children === "string" && titles.includes(node.props.children))
+    .map((node) => node.props.children as string)
+    .filter((title, index, all) => all.indexOf(title) === index);
+  expect(order).toEqual(titles);
+});
+
 it("shows the kitchen on the Household row and opens it", async () => {
   jest.mocked(householdRepository.get).mockResolvedValue({
     id: "kitchen-1",

@@ -190,6 +190,8 @@ the app has a screen for this job, but in the old layout.
 - **By assistant mark.** Penpot has no board for it. Diary and Today show
   a "By assistant" chip on entries an assistant added or changed. The
   chip stays if the person edits the entry afterwards.
+- **Undo on M5.** Undo of a pot share needs the grams to still be in the
+  pot. When someone else took them, Undo says so and changes nothing.
 - **Sign in (C1).** No "Forgot password?", "New here? Create an account"
   or "Change server" yet. They need phase 10.
 
