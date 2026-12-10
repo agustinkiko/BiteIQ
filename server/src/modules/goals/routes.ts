@@ -210,7 +210,7 @@ async function requireProfile(
   return profile;
 }
 
-function calculationInput(
+export function calculationInput(
   profile: Awaited<ReturnType<ReturnType<typeof createGoalsRepository>["getProfile"]>> & {},
   input: ReturnType<typeof goalInputSchema.parse>,
   calculationDate: Date,
@@ -246,7 +246,7 @@ function parseBiologicalSex(value: string): "male" | "female" | "unspecified" {
   return "unspecified";
 }
 
-function storedGoalAsInput(
+export function storedGoalAsInput(
   goal: NonNullable<Awaited<ReturnType<GoalsRepository["getGoal"]>>>,
 ) {
   const audit = goal.equationInputs as {

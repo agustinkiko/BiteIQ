@@ -1,4 +1,8 @@
-import type { FastifyPluginAsync, FastifyRequest } from "fastify";
+import type {
+  FastifyBaseLogger,
+  FastifyPluginAsync,
+  FastifyRequest,
+} from "fastify";
 import { z } from "zod";
 
 import { requireUser } from "../../auth/guard.js";
@@ -13,6 +17,7 @@ import {
   createFoodRepository,
   normalizeFoodText,
   type CanonicalFood,
+  type FoodRepository,
 } from "./repository.js";
 
 const searchQuerySchema = z
@@ -43,6 +48,50 @@ export interface FoodSearchWarning {
   message: string;
 }
 
+/**
+ * Foods already stored first, then the nutrition database for a query of 3 or
+ * more characters when the stored ones are too few. Found foods are stored.
+ */
+export async function searchFoods(
+  deps: {
+    repository: FoodRepository;
+    providers: NutritionProviderRegistry;
+    log: FastifyBaseLogger;
+  },
+  userId: string,
+  query: string,
+  limit: number,
+): Promise<{ foods: CanonicalFood[]; warnings: FoodSearchWarning[] }> {
+  const normalizedQuery = normalizeFoodText(query);
+  const { repository, providers } = deps;
+  let localFoods = await repository.searchLocalFoods(userId, normalizedQuery, limit);
+  const warnings: FoodSearchWarning[] = [];
+
+  if (normalizedQuery.length >= 3 && localFoods.length < limit) {
+    const provider = providers.get("usda") ?? providers.get("development");
+    if (provider) {
+      let providerFoods;
+      try {
+        providerFoods = await provider.searchFoods({ query: normalizedQuery, limit });
+      } catch (error) {
+        deps.log.warn(
+          { err: error, provider: provider.id },
+          "nutrition provider search failed",
+        );
+        warnings.push(providerWarning(provider.id));
+        return { foods: localFoods, warnings };
+      }
+
+      for (const providerFood of providerFoods) {
+        await repository.upsertProviderFood(providerFood);
+      }
+      localFoods = await repository.searchLocalFoods(userId, normalizedQuery, limit);
+    }
+  }
+
+  return { foods: localFoods, warnings };
+}
+
 export const foodRoutes: FastifyPluginAsync<FoodRoutesOptions> = async (
   app,
   options,
@@ -53,45 +102,12 @@ export const foodRoutes: FastifyPluginAsync<FoodRoutesOptions> = async (
   app.get("/api/foods/search", async (request) => {
     const user = await resolveUser(request);
     const query = parseInput(searchQuerySchema, request.query);
-    const normalizedQuery = normalizeFoodText(query.q);
-    let localFoods = await repository.searchLocalFoods(
+    return searchFoods(
+      { repository, providers: options.providers, log: request.log },
       user.id,
-      normalizedQuery,
+      query.q,
       query.limit,
     );
-    const warnings: FoodSearchWarning[] = [];
-
-    if (normalizedQuery.length >= 3 && localFoods.length < query.limit) {
-      const provider =
-        options.providers.get("usda") ?? options.providers.get("development");
-      if (provider) {
-        let providerFoods;
-        try {
-          providerFoods = await provider.searchFoods({
-            query: normalizedQuery,
-            limit: query.limit,
-          });
-        } catch (error) {
-          request.log.warn(
-            { err: error, provider: provider.id },
-            "nutrition provider search failed",
-          );
-          warnings.push(providerWarning(provider.id));
-          return { foods: localFoods, warnings };
-        }
-
-        for (const providerFood of providerFoods) {
-          await repository.upsertProviderFood(providerFood);
-        }
-        localFoods = await repository.searchLocalFoods(
-          user.id,
-          normalizedQuery,
-          query.limit,
-        );
-      }
-    }
-
-    return { foods: localFoods, warnings };
   });
 
   app.get("/api/foods/usual", async (request) => {

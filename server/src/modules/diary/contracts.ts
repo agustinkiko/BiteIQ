@@ -141,6 +141,8 @@ interface DiaryEntryCommon {
   consumedAt: string;
   createdAt: string;
   updatedAt: string;
+  /** The assistant that made or last changed this entry. */
+  assistant: { connectionId: string; name: string } | null;
 }
 
 /** A food from the database, with the serving and weight that were eaten. */
