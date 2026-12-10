@@ -13,6 +13,9 @@ import type { BiteIqAuth } from "./auth/auth.js";
 import { requireUser, setAuthenticatedUser } from "./auth/guard.js";
 import type { BiteIqDatabase } from "./db/client.js";
 import { ApiError, ErrorCode, registerErrorHandler } from "./errors.js";
+import { mcpRoutes } from "./modules/assistants/mcp.js";
+import { isPublicOAuthPath, oauthRoutes } from "./modules/assistants/oauth.js";
+import { assistantsRoutes } from "./modules/assistants/routes.js";
 import { diaryRoutes } from "./modules/diary/routes.js";
 import { foodRoutes } from "./modules/foods/routes.js";
 import { goalsRoutes } from "./modules/goals/routes.js";
@@ -26,6 +29,8 @@ export type BuildAppOptions = {
   checkDatabaseHealth?: () => Promise<void>;
   clientOrigins?: string[];
   googleSignIn?: boolean;
+  /** The public site address. The MCP and OAuth addresses are built from it. */
+  appUrl?: string;
 };
 
 const bodyLimit = 64 * 1024;
@@ -40,6 +45,14 @@ const redactedLogPaths = [
   "cookie",
   "providerKey",
   "diaryContent",
+  "access_token",
+  "refresh_token",
+  "code",
+  "code_verifier",
+  "client_secret",
+  "token",
+  "req.query.code",
+  "req.query.code_challenge",
   "headers.authorization",
   "headers.cookie",
   "headers['x-usda-api-key']",
@@ -70,9 +83,9 @@ export async function buildApp(
   });
   await app.register(rateLimit, {
     global: true,
-    max: (request) => isPasswordAuthAttempt(request) ? 10 : 60,
+    max: (request) => rateLimitMax[rateLimitGroup(request) ?? "food-search"],
     timeWindow: "1 minute",
-    allowList: (request) => !isRateLimitedRequest(request),
+    allowList: (request) => rateLimitGroup(request) === null,
     keyGenerator: (request) => `${rateLimitGroup(request)}:${request.ip}`,
     errorResponseBuilder: () => new ApiError(
       429,
@@ -157,6 +170,17 @@ export async function buildApp(
       providers: options.nutritionProviders,
     });
     await app.register(diaryRoutes, { db: options.db });
+
+    if (!options.appUrl) {
+      throw new Error("The public app URL is required when application routes are enabled.");
+    }
+    await app.register(oauthRoutes, { db: options.db, appUrl: options.appUrl });
+    await app.register(assistantsRoutes, { db: options.db, appUrl: options.appUrl });
+    await app.register(mcpRoutes, {
+      db: options.db,
+      appUrl: options.appUrl,
+      providers: options.nutritionProviders,
+    });
   }
 
   return app;
@@ -257,12 +281,20 @@ function isPublicRequest(request: FastifyRequest): boolean {
   const path = request.url.split("?", 1)[0];
   return path === "/api/health/live"
     || path === "/api/health/ready"
-    || path?.startsWith("/api/auth/") === true;
+    || path?.startsWith("/api/auth/") === true
+    // The MCP endpoint checks its own bearer token; OAuth clients have no session.
+    || path === "/api/mcp"
+    || isPublicOAuthPath(path ?? "");
 }
 
-function isRateLimitedRequest(request: FastifyRequest): boolean {
-  return isPasswordAuthAttempt(request) || isFoodSearch(request);
-}
+type RateLimitGroup = "auth" | "food-search" | "oauth" | "mcp";
+
+const rateLimitMax: Record<RateLimitGroup, number> = {
+  auth: 10,
+  "food-search": 60,
+  oauth: 30,
+  mcp: 120,
+};
 
 function isPasswordAuthAttempt(request: FastifyRequest): boolean {
   const path = request.url.split("?", 1)[0] ?? "";
@@ -277,10 +309,11 @@ function isPasswordAuthAttempt(request: FastifyRequest): boolean {
   ].some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }
 
-function isFoodSearch(request: FastifyRequest): boolean {
-  return request.url.split("?", 1)[0] === "/api/foods/search";
-}
-
-function rateLimitGroup(request: FastifyRequest): string {
-  return isPasswordAuthAttempt(request) ? "auth" : "food-search";
+function rateLimitGroup(request: FastifyRequest): RateLimitGroup | null {
+  const path = request.url.split("?", 1)[0] ?? "";
+  if (isPasswordAuthAttempt(request)) return "auth";
+  if (path === "/api/foods/search") return "food-search";
+  if (path === "/api/mcp") return "mcp";
+  if (path.startsWith("/api/oauth/") || path.startsWith("/.well-known/oauth-")) return "oauth";
+  return null;
 }

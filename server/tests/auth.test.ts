@@ -276,6 +276,7 @@ describe("server composition", () => {
         db,
         auth,
         clientOrigins: config.clientOrigins,
+        appUrl: config.appUrl,
         googleSignIn: false,
         nutritionProviders,
         checkDatabaseHealth: expect.any(Function),
