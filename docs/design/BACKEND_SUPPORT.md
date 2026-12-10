@@ -4,7 +4,7 @@ This page lists every step and button in the Penpot flows. For each one
 it names the server route that supports it, or the build phase that adds
 the route. The flow maps in Penpot show the same status on each step.
 
-Checked on 2026-12-03 against `server/src/app.ts` and
+Checked on 2026-12-10 against `server/src/app.ts` and
 `server/src/modules/*/routes.ts`.
 
 To list the routes again, run this command in `server/`:
@@ -32,7 +32,9 @@ grep -rnoE "app\.(get|post|put|patch|delete|all)\(\s*\"[^\"]+" src --include=*.t
 | Diary | `GET /api/diary/:date`, `POST /api/diary/:date/entries`, `PATCH /api/diary/entries/:id`, `DELETE /api/diary/entries/:id` |
 | Quick add | `POST /api/diary/:date/quick-add`, `PATCH /api/diary/quick-add/:id` |
 | Copy | `POST /api/diary/:date/copy`, `GET /api/diary/:date/previous-meals` |
-| Foods | `GET /api/foods/search`, `GET /api/foods/:id`, `GET /api/foods/usual`, `GET /api/foods/cooking-fats` |
+| Foods | `GET /api/foods/search`, `GET /api/foods/:id`, `GET /api/foods/usual`, `GET /api/foods/cooking-fats`, `GET /api/foods/barcode/:code` |
+| AI for photos | `GET /api/ai/settings`, `PUT /api/ai/settings`, `POST /api/ai/test`, `PUT /api/ai/usual-portions` |
+| Photos | `POST /api/photos/read`, `POST /api/photos/words`, `GET /api/photos/:id/thumbnail`, `DELETE /api/photos/:id` |
 
 The live web build hides every unfinished feature. `deploy/web.Dockerfile`
 sets `EXPO_PUBLIC_ENABLE_PREVIEWS=false`, so no live button calls a
@@ -77,12 +79,12 @@ route that does not exist.
 | "After a few days" tip | E1 | None | App only |
 | "Cooked with?" chips | B4 | `GET /api/foods/cooking-fats`. The fat is a second diary entry. | Live |
 | **Quick add** | B3, E1, E2 | `POST /api/diary/:date/quick-add`. The entry has `kind: "quick_add"`. | Live |
-| **Quick add** from a photo | P7, P9 | Same route. The screens wait for photo logging. | Phase 8 |
+| **Quick add** from a photo | P3, P7, P8, P9 | `POST /api/diary/:date/quick-add` | Live |
 | **Create it as a recipe**, **Recipes** | E2, B3 | No recipes | Phase 5 |
 | Search is down, **Try search again** | E4 | `GET /api/foods/usual` still answers | Live |
 | Offline queue, "Not synced" | E3 | `clientId` on create makes a retry safe, for a food and for a quick add | Live |
 | "Shared pots update when you reconnect" note | E3 | No pots | Phase 5 |
-| **Barcode** | B3, P10 | No barcode lookup | Phase 8 |
+| **Barcode** | B3, P10 | `GET /api/foods/barcode/:code` looks the code up in Open Food Facts once, then serves it from the foods table | Live |
 | **Repeat Monday's** | B2 | `GET /api/diary/:date/previous-meals`, then `POST /api/diary/:date/copy` with `mealType` | Live |
 
 A search with fewer than 3 letters returns the foods you logged most
@@ -136,7 +138,7 @@ No recipe screen is designed yet. Every step needs phase 5.
 | Food sources | C5 | USDA search is live. No settings route. | Phase 5 |
 | **Export my data** | C5 | No export | Phase 7 |
 | **Delete account** | C5 | No delete | Phase 7 |
-| AI for photos | C5, M2 | No AI settings | Phase 8 |
+| AI for photos | C5, M2 | `GET /api/ai/settings`, `PUT /api/ai/settings`, `POST /api/ai/test`. The key is encrypted and never returned. | Live |
 | Assistants | C5, M3 | No MCP endpoint | Phase 9 |
 | Manage plan, billing | Flow map only | None | Later |
 
@@ -144,19 +146,25 @@ No recipe screen is designed yet. Every step needs phase 5.
 
 | Step or button | Board | Server | Status |
 |---|---|---|---|
-| **Snap** in the tab bar | All main tabs | No photo reading. The app shows **Log** with a plus sign until phase 8. | Phase 8 |
-| Camera, **Add words**, modes | P2 | No upload or AI route | Phase 8 |
-| Reading your plate | P3 | No photo reading | Phase 8 |
-| Check it, **Add to lunch**, cooking fat question | P4 | No photo reading | Phase 8 |
-| Fix an item, **Update** | P5 | No photo reading | Phase 8 |
-| Logged, **Undo**, "Noted: your rice is usually 180 g" | P6 | No usual portions | Phase 8 |
-| Not sure, **Tell me in words** | P7 | No AI route | Phase 8 |
-| Offline photos | P8 | No photo queue | Phase 8 |
-| No AI on this server | P9 | No AI settings | Phase 8 |
-| Barcode and label | P10 | No barcode lookup | Phase 8 |
+| **Snap** in the tab bar | All main tabs | `GET /api/ai/settings` picks the camera or P9 | Live |
+| Camera, **Add words**, modes | P2 | `POST /api/photos/read` with the shrunk photo and the words | Live |
+| Reading your plate, **Cancel** | P3 | `POST /api/photos/read`. Errors: 409 `AI_NOT_SET_UP`, 502 `AI_PROVIDER_FAILED`, 429 `RATE_LIMITED`. | Live |
+| Check it, **Add to lunch**, cooking fat question | P4 | `POST /api/diary/:date/entries`, one per food, with `captureMethod` and `photoId`. The fat is its own entry. | Live |
+| **Retake photo** | P4 | `DELETE /api/photos/:id` | Live |
+| Fix an item, **Update** | P5 | `GET /api/foods/search` for other foods | Live |
+| Logged, **Undo** | P6 | `DELETE /api/diary/entries/:id` for each food | Live |
+| "Noted: your rice is usually 180 g" | P6 | `PUT /api/ai/usual-portions` | Live |
+| Photo thumbnail on Today | P6 | `GET /api/photos/:id/thumbnail` | Live |
+| Not sure, **Tell me in words** | P7 | `POST /api/photos/words` | Live |
+| Offline photos | P8 | The app keeps up to 5 photos, then `POST /api/photos/read` with the same `clientId` | Live |
+| No AI on this server | P9 | `GET /api/ai/settings` | Live |
+| Barcode | P10 | `GET /api/foods/barcode/:code`. 404 `BARCODE_NOT_FOUND` when Open Food Facts does not know it. | Live |
+| **Scan the label** | P10 | `POST /api/photos/read` with `kind: "label"` makes a new food | Live |
 
 Phase 8 supports any AI provider with your own key: OpenRouter,
-Anthropic, OpenAI, or an OpenAI-compatible server such as Ollama.
+Anthropic, OpenAI, or an OpenAI-compatible server such as Ollama. The
+model gets the shrunk photo with location removed, the meal name, the
+person's words and usual portions, and nothing else.
 
 ## Flow 10: Assistants (MCP)
 
@@ -171,13 +179,12 @@ Anthropic, OpenAI, or an OpenAI-compatible server such as Ollama.
 Penpot has 42 phone screens. To count them, run
 `ls docs/design/penpot | grep -vcE "^(Flow|Tokens)"`.
 
-- **8 screens need only live routes:** B4, C3, E1, E4, F1.4, F1.5, F1.6
-  and F1.6b.
+- **19 screens need only live routes:** B4, C3, E1, E4, F1.4, F1.5, F1.6,
+  F1.6b, M2 and P1 to P10.
 - **11 screens work in part:** B1, B2, B3, C1, C2, C4, C5, E2, E3, F1.1
   and F1.7. The tables above name the part that waits.
-- **23 screens wait for phases 5 to 10:** B5, F1.2, F1.3, F1.8, H1 to H4,
-  M1 to M5 and P1 to P10.
+- **12 screens wait for phases 5 to 10:** B5, F1.2, F1.3, F1.8, H1 to H4,
+  M1 and M3 to M5.
 
-The tab bar on B2, C2, C5, E1 and E3 shows **Snap** (phase 8) and
-**Progress** (phase 6). The app shows **Log** in place of **Snap** and
-hides **Progress** until those phases ship.
+The tab bar on B2, C2, C5, E1 and E3 shows **Snap** and **Progress**
+(phase 6). The app hides **Progress** until phase 6 ships.
