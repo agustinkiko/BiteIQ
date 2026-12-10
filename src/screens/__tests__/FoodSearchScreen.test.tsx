@@ -4,12 +4,16 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 import { createFeatureFlags, featureFlags } from "@/config/features";
 import { useDayLog } from "@/hooks/useDayLog";
 import { FoodPortion, foodRepository } from "@/repositories/foodRepository";
+import { Recipe, householdRepository } from "@/repositories/householdRepository";
 import { FoodSearchScreen } from "@/screens/FoodSearchScreen";
 import { DatabaseFood, MealType } from "@/types/domain";
 
 jest.mock("@/hooks/useDayLog", () => ({ useDayLog: jest.fn() }));
 jest.mock("@/auth/authClient", () => ({
   authClient: { useSession: () => ({ data: { user: { id: "search-test-user" } } }) }
+}));
+jest.mock("@/repositories/householdRepository", () => ({
+  householdRepository: { recipes: jest.fn() }
 }));
 jest.mock("@/repositories/foodRepository", () => ({
   foodRepository: { usual: jest.fn(), search: jest.fn() }
@@ -64,6 +68,7 @@ beforeEach(() => {
   jest.mocked(foodRepository.usual).mockResolvedValue({ usual: [usualChicken], recent: [recentBroccoli] });
   jest.mocked(foodRepository.search).mockResolvedValue({ foods: [], warnings: [] });
   createEntry.mockResolvedValue({ queued: false, day: {} });
+  jest.mocked(householdRepository.recipes).mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -210,13 +215,12 @@ it("shows saved matches when the food database gives a warning", async () => {
   expect(screen.getByText("Broccoli, steamed")).toBeTruthy();
 });
 
-it("shows Quick add and no chip for a feature that is not built", async () => {
+it("shows Quick add and no chip for a capture feature that is not built", async () => {
   const navigation = renderSearch();
   await screen.findByText("Chicken breast, grilled");
 
   expect(screen.queryByText("Barcode")).toBeNull();
   expect(screen.queryByText("Photo")).toBeNull();
-  expect(screen.queryByText("Recipes")).toBeNull();
   fireEvent.press(screen.getByLabelText("Quick add"));
   expect(navigation.navigate).toHaveBeenCalledWith("QuickAdd", { date: "2026-09-08", mealType: "dinner" });
 });
@@ -228,4 +232,48 @@ it("explains the usual list to a person with no history", async () => {
   expect(await screen.findByText("Search for what you ate")).toBeTruthy();
   expect(screen.getByText("After a few days, your usual lunches show here. One tap on + logs your normal portion.")).toBeTruthy();
   expect(screen.queryByText("Your usual lunches")).toBeNull();
+});
+
+const adobo: Recipe = {
+  id: "recipe-adobo",
+  name: "Chicken adobo",
+  author: { userId: "mia", name: "Mia", isYou: false },
+  shared: true,
+  servings: "4",
+  totalGrams: "1200",
+  calorieTotal: "1800",
+  nutrientTotals: {},
+  ingredientCount: 3,
+  createdAt: "2026-09-01T00:00:00.000Z"
+};
+
+it("finds the kitchen's recipes by name next to the food database and opens one", async () => {
+  jest.mocked(householdRepository.recipes).mockResolvedValue([adobo]);
+  const navigation = renderSearch();
+  await screen.findByText("Chicken breast, grilled");
+
+  fireEvent.changeText(screen.getByLabelText("Search foods"), "adobo");
+
+  expect(await screen.findByText("Your kitchen's recipes")).toBeTruthy();
+  expect(screen.getByText("450 kcal a serving")).toBeTruthy();
+  expect(screen.getByText("Shared recipe")).toBeTruthy();
+  expect(screen.queryByLabelText("Create it as a recipe")).toBeNull();
+  fireEvent.press(screen.getByLabelText("Chicken adobo, recipe"));
+  expect(navigation.navigate).toHaveBeenCalledWith("RecipePortion", { recipeId: "recipe-adobo", date: "2026-09-08", mealType: "dinner" });
+});
+
+it("opens the kitchen's recipe list from the Recipes chip", async () => {
+  const navigation = renderSearch("lunch");
+  fireEvent.press(screen.getByText("Recipes"));
+  expect(navigation.navigate).toHaveBeenCalledWith("Recipes", { mode: "log", date: "2026-09-08", mealType: "lunch" });
+});
+
+it("offers to create a dish nobody has as a recipe", async () => {
+  const navigation = renderSearch();
+
+  fireEvent.changeText(screen.getByLabelText("Search foods"), "lola's sinigang");
+
+  expect(await screen.findByText("It's not in the food database or your kitchen's recipes yet.")).toBeTruthy();
+  fireEvent.press(screen.getByLabelText("Create it as a recipe"));
+  expect(navigation.navigate).toHaveBeenCalledWith("NewRecipe", { name: "lola's sinigang", date: "2026-09-08", mealType: "dinner" });
 });

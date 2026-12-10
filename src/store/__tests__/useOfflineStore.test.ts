@@ -93,6 +93,21 @@ describe("useOfflineStore", () => {
     sendFood.mockRestore();
   });
 
+  it("sends a queued recipe portion to the recipe portion route with its client id", async () => {
+    const input = { recipeId: "33333333-3333-4333-8333-333333333333", grams: 300, mealType: "dinner" as const, consumedAt: "2026-09-08T11:00:00.000Z" };
+    const portion = useOfflineStore.getState().enqueueRecipePortion(userA, "2026-09-08", input, { name: "Adobo", calories: 450 });
+    const sendPortion = jest.spyOn(diaryRepository, "createRecipePortion").mockResolvedValue(emptyDay("2026-09-08"));
+    const sendFood = jest.spyOn(diaryRepository, "createEntry").mockResolvedValue(emptyDay("2026-09-08"));
+
+    await useOfflineStore.getState().flushCreates(userA);
+
+    expect(sendPortion).toHaveBeenCalledWith("2026-09-08", { ...input, clientId: portion.clientId });
+    expect(sendFood).not.toHaveBeenCalled();
+    expect(useOfflineStore.getState().createsByUser[userA]).toEqual([]);
+    sendPortion.mockRestore();
+    sendFood.mockRestore();
+  });
+
   it("keeps a failed create and does not send later creates out of order", async () => {
     const first = useOfflineStore.getState().enqueueCreate(userA, "2026-09-08", createInput);
     const second = useOfflineStore.getState().enqueueCreate(userA, "2026-09-08", {

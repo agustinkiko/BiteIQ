@@ -5,6 +5,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import {
   CreateDiaryEntry,
   CreateQuickAdd,
+  CreateRecipePortion,
   DiaryDay,
   createClientId,
   diaryRepository
@@ -24,7 +25,8 @@ export type PendingPreview = {
 type QueuedEntry =
   /** Entries queued before quick add existed have no `kind`. They are all foods. */
   | { kind?: "food"; input: CreateDiaryEntry & { clientId: string } }
-  | { kind: "quick_add"; input: CreateQuickAdd & { clientId: string } };
+  | { kind: "quick_add"; input: CreateQuickAdd & { clientId: string } }
+  | { kind: "recipe"; input: CreateRecipePortion & { clientId: string } };
 
 export type OfflineCreate = QueuedEntry & {
   clientId: string;
@@ -51,6 +53,12 @@ type OfflineState = {
     userId: string,
     date: string,
     input: CreateQuickAdd,
+    preview?: PendingPreview
+  ) => OfflineCreate;
+  enqueueRecipePortion: (
+    userId: string,
+    date: string,
+    input: CreateRecipePortion,
     preview?: PendingPreview
   ) => OfflineCreate;
   flushCreates: (
@@ -115,6 +123,19 @@ export const useOfflineStore = create<OfflineState>()(
         const clientId = input.clientId ?? createClientId();
         return append(set, {
           kind: "quick_add",
+          clientId,
+          userId,
+          date,
+          input: { ...input, clientId },
+          createdAt: new Date().toISOString(),
+          ...(preview ? { preview } : {})
+        });
+      },
+
+      enqueueRecipePortion: (userId, date, input, preview) => {
+        const clientId = input.clientId ?? createClientId();
+        return append(set, {
+          kind: "recipe",
           clientId,
           userId,
           date,
@@ -209,8 +230,15 @@ function append(
   return queued;
 }
 
+/** Pot shares are never queued: a pot can run out while a phone is offline. */
 function sendQueuedCreate(queued: OfflineCreate): Promise<DiaryDay> {
-  return queued.kind === "quick_add"
-    ? diaryRepository.createQuickAdd(queued.date, queued.input)
-    : diaryRepository.createEntry(queued.date, queued.input);
+  switch (queued.kind) {
+    case "quick_add":
+      return diaryRepository.createQuickAdd(queued.date, queued.input);
+    case "recipe":
+      return diaryRepository.createRecipePortion(queued.date, queued.input);
+    case "food":
+    case undefined:
+      return diaryRepository.createEntry(queued.date, queued.input);
+  }
 }
