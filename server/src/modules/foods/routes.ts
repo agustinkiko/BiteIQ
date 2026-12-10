@@ -62,8 +62,7 @@ export const foodRoutes: FastifyPluginAsync<FoodRoutesOptions> = async (
     const warnings: FoodSearchWarning[] = [];
 
     if (normalizedQuery.length >= 3 && localFoods.length < query.limit) {
-      const provider =
-        options.providers.get("usda") ?? options.providers.get("development");
+      const provider = searchProvider(options.providers);
       if (provider) {
         let providerFoods;
         try {
@@ -102,8 +101,7 @@ export const foodRoutes: FastifyPluginAsync<FoodRoutesOptions> = async (
 
   app.get("/api/foods/cooking-fats", async (request) => {
     await resolveUser(request);
-    const provider =
-      options.providers.get("usda") ?? options.providers.get("development");
+    const provider = searchProvider(options.providers);
     const warnings: FoodSearchWarning[] = [];
     if (!provider) return { fats: [], warnings };
 
@@ -140,6 +138,23 @@ export const foodRoutes: FastifyPluginAsync<FoodRoutesOptions> = async (
     return { fats, warnings };
   });
 
+  app.get("/api/foods/sources", async (request) => {
+    await resolveUser(request);
+    const provider = searchProvider(options.providers);
+    if (!provider) return { sources: [] };
+    const metadata = provider.providerMetadata();
+    return {
+      sources: [
+        {
+          id: metadata.id,
+          name: metadata.displayName,
+          attribution: metadata.attribution,
+          testData: metadata.id === "development",
+        },
+      ],
+    };
+  });
+
   app.get("/api/foods/:id", async (request) => {
     await resolveUser(request);
     const params = parseInput(foodParamsSchema, request.params);
@@ -166,6 +181,11 @@ function parseInput<T>(schema: z.ZodType<T>, value: unknown): T {
     );
   }
   return parsed.data;
+}
+
+/** The one outside database that search and lookups use: USDA when the server has a key, else the development foods. */
+function searchProvider(providers: NutritionProviderRegistry) {
+  return providers.get("usda") ?? providers.get("development");
 }
 
 function providerWarning(provider: string): FoodSearchWarning {
