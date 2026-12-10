@@ -311,7 +311,7 @@ describe("server composition with email", () => {
       createNutritionRegistry: () => ({}) as never,
       buildApp: async (options: BuildAppOptions) => {
         buildOptions.push(options);
-        return { close: vi.fn(), listen: vi.fn(), log: { info: vi.fn() } } as never;
+        return { close: vi.fn(), listen: vi.fn(), log: { info: vi.fn(), warn: vi.fn() } } as never;
       },
     });
 
