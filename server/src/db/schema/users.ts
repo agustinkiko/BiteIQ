@@ -100,6 +100,8 @@ export const userGoals = pgTable(
     isManualCalorieTarget: boolean("is_manual_calorie_target")
       .default(false)
       .notNull(),
+    /** On: each Monday's check-in suggests a new target. Off: the target stays as set. */
+    adaptiveTarget: boolean("adaptive_target").default(true).notNull(),
     createdAt: utcTimestamp("created_at").defaultNow().notNull(),
     updatedAt: utcTimestamp("updated_at").defaultNow().notNull(),
   },

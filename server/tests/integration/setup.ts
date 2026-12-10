@@ -47,6 +47,8 @@ export async function truncateIntegrationDatabase(pool: Pool): Promise<void> {
   assertSafePool(pool);
   await pool.query(`
     TRUNCATE TABLE
+      weekly_check_ins,
+      weigh_ins,
       daily_nutrition_summaries,
       food_entries,
       diary_days,
