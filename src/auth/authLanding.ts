@@ -1,6 +1,6 @@
 import { Platform } from "react-native";
 
-import { GOOGLE_FAILED, GOOGLE_NOT_ALLOWED, GOOGLE_PASSWORD_ACCOUNT } from "@/auth/googleSignIn";
+import { googleErrorMessage } from "@/auth/googleSignIn";
 
 export const VERIFY_LINK_FAILED =
   "That confirmation link has expired or was already used. Sign in and we will send a new one.";
@@ -12,11 +12,6 @@ export type AuthLanding =
   | { kind: "message"; message: string }
   | { kind: "reset"; token: string }
   | { kind: "reset-failed" };
-
-const googleMessages: Record<string, string> = {
-  google_email_not_allowed: GOOGLE_NOT_ALLOWED,
-  account_not_linked: GOOGLE_PASSWORD_ACCOUNT
-};
 
 /** Codes the confirmation link sends back. Google uses lowercase codes. */
 const verifyLinkErrors = new Set(["INVALID_TOKEN", "TOKEN_EXPIRED", "USER_NOT_FOUND", "INVALID_USER"]);
@@ -43,5 +38,5 @@ export function takeAuthLanding(): AuthLanding {
 
   if (reset) return token && !error ? { kind: "reset", token } : { kind: "reset-failed" };
   if (error && verifyLinkErrors.has(error)) return { kind: "message", message: VERIFY_LINK_FAILED };
-  return { kind: "message", message: (error && googleMessages[error]) ?? GOOGLE_FAILED };
+  return { kind: "message", message: googleErrorMessage(error) };
 }
