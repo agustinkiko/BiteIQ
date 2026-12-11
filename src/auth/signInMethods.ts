@@ -1,11 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { Platform } from "react-native";
 
 import { authClient } from "@/auth/authClient";
 
 /** What this server offers, from `GET /api/auth/sign-in-methods`. */
 export type SignInMethods = {
-  /** Web only: the native auth client opens Google without the state cookie the server needs. */
   google: boolean;
   /** `closed`: only the person who runs the server makes accounts (and allowed Google addresses join). */
   signUp: "open" | "closed";
@@ -20,7 +18,7 @@ export async function fetchSignInMethods(): Promise<SignInMethods> {
   const result = await authClient.$fetch<ServerAnswer>("/sign-in-methods");
   if (result.error || !result.data) throw new Error("Could not read the sign-in methods.");
   return {
-    google: Platform.OS === "web" && result.data.google === true,
+    google: result.data.google === true,
     signUp: result.data.signUp === "open" ? "open" : "closed",
     email: result.data.email === true
   };

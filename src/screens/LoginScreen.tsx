@@ -3,7 +3,7 @@ import { StyleSheet, View } from "react-native";
 
 import { CONNECTION_ERROR, PRIVATE_SERVER } from "@/auth/accountActions";
 import { authClient } from "@/auth/authClient";
-import { GOOGLE_FAILED, signInWithGoogle } from "@/auth/googleSignIn";
+import { googleFailureMessage, GoogleSignInResult, signInWithGoogle } from "@/auth/googleSignIn";
 import { canCreateAccount, SignInMethods } from "@/auth/signInMethods";
 import { AppText } from "@/components/AppText";
 import { Button } from "@/components/Button";
@@ -27,7 +27,7 @@ type Props = {
   /** A reason carried back from Google or an email link. */
   initialMessage?: string;
   signIn?: SignIn;
-  googleSignIn?: () => Promise<SignInResult>;
+  googleSignIn?: () => Promise<GoogleSignInResult>;
   onForgotPassword: () => void;
   onCreateAccount: () => void;
   onChangeServer: () => void;
@@ -76,7 +76,7 @@ export function LoginScreen({
     try {
       const result = await googleSignIn();
       if (!result.error) return;
-      setError(GOOGLE_FAILED);
+      setError(googleFailureMessage(result));
     } catch {
       setError(CONNECTION_ERROR);
     }

@@ -10,7 +10,7 @@ import {
   SignUpInput,
   SignUpOutcome
 } from "@/auth/accountActions";
-import { GOOGLE_FAILED, signInWithGoogle } from "@/auth/googleSignIn";
+import { googleFailureMessage, GoogleSignInResult, signInWithGoogle } from "@/auth/googleSignIn";
 import { SignInMethods } from "@/auth/signInMethods";
 import { AppText } from "@/components/AppText";
 import { Button } from "@/components/Button";
@@ -30,7 +30,7 @@ type Props = {
   /** Filled when the person comes back to fix a mistyped address. */
   initialEmail?: string;
   createAccount?: (input: SignUpInput) => Promise<SignUpOutcome>;
-  googleSignIn?: () => Promise<{ error?: unknown | null }>;
+  googleSignIn?: () => Promise<GoogleSignInResult>;
   onBack: () => void;
   onSignIn: () => void;
   onCheckEmail: (email: string) => void;
@@ -85,7 +85,7 @@ export function CreateAccountScreen({
     try {
       const result = await googleSignIn();
       if (!result.error) return;
-      setError(GOOGLE_FAILED);
+      setError(googleFailureMessage(result));
     } catch {
       setError(CONNECTION_ERROR);
     }

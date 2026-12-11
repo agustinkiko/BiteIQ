@@ -223,6 +223,94 @@ describe("Google sign-in through the auth handler", () => {
   });
 });
 
+describe("Google sign-in from the Android app", () => {
+  const appLink = "biteiq://google";
+
+  it("ends at the app's link with the session cookie, using only the browser's own cookies", async () => {
+    const store = createStore();
+    const auth = createGoogleAuth(store, ["owner@example.test"]);
+
+    const response = await completeNativeGoogleSignIn(auth, "owner@example.test");
+
+    expect(response.status).toBe(302);
+    const location = response.headers.get("location") ?? "";
+    expect(location.startsWith(`${appLink}?`)).toBe(true);
+    expect(new URL(location).searchParams.get("cookie")).toContain("session_token=");
+    expect(store.user.map((user) => user.email)).toEqual(["owner@example.test"]);
+  });
+
+  it("sends the reason to the app's link and no cookie for an unlisted address", async () => {
+    const store = createStore();
+    const auth = createGoogleAuth(store, ["owner@example.test"]);
+
+    const response = await completeNativeGoogleSignIn(auth, "stranger@example.test");
+
+    const location = new URL(response.headers.get("location") ?? "");
+    expect(`${location.protocol}//${location.host}`).toBe(appLink);
+    expect(location.searchParams.get("error")).toBe(GOOGLE_EMAIL_NOT_ALLOWED);
+    expect(location.searchParams.get("cookie") ?? "").not.toContain("session_token=");
+    expect(store.session).toEqual([]);
+  });
+
+  it("refuses a sign-in that skips the authorization proxy", async () => {
+    const store = createStore();
+    const auth = createGoogleAuth(store, ["owner@example.test"]);
+
+    const response = await completeNativeGoogleSignIn(auth, "owner@example.test", { skipProxy: true });
+
+    const location = new URL(response.headers.get("location") ?? "");
+    expect(location.searchParams.get("cookie") ?? "").not.toContain("session_token=");
+    expect(store.session).toEqual([]);
+  });
+
+  /**
+   * What the app does: ask for Google's address without a redirect, then open
+   * the proxy in the phone's browser, which holds none of the app's cookies.
+   */
+  async function completeNativeGoogleSignIn(
+    auth: Handler,
+    email: string,
+    { skipProxy = false } = {},
+  ): Promise<Response> {
+    const started = await auth.handler(
+      new Request(`${appOrigin}/api/auth/sign-in/social`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "expo-origin": "biteiq://" },
+        body: JSON.stringify({
+          provider: "google",
+          callbackURL: appLink,
+          errorCallbackURL: appLink,
+          disableRedirect: true,
+        }),
+      }),
+    );
+    expect(started.status).toBe(200);
+    const { url, redirect } = (await started.json()) as { url: string; redirect: boolean };
+    expect(redirect).toBe(false);
+
+    let browserCookies = "";
+    if (!skipProxy) {
+      const proxy = await auth.handler(
+        new Request(
+          `${appOrigin}/api/auth/expo-authorization-proxy?${new URLSearchParams({ authorizationURL: url })}`,
+        ),
+      );
+      expect(proxy.status).toBe(302);
+      expect(proxy.headers.get("location")).toBe(url);
+      browserCookies = cookieHeader(proxy);
+    }
+
+    stubGoogleTokenEndpoint(email, true);
+    const state = new URL(url).searchParams.get("state") ?? "";
+    return auth.handler(
+      new Request(
+        `${appOrigin}/api/auth/callback/google?code=code&state=${encodeURIComponent(state)}`,
+        { headers: { cookie: browserCookies } },
+      ),
+    );
+  }
+});
+
 describe("account linking", () => {
   it("is refused before it reaches the auth library", async () => {
     const handler = vi.fn();
@@ -330,11 +418,27 @@ async function completeGoogleSignIn(
   expect(started.status).toBe(200);
   const { url } = (await started.json()) as { url: string };
   const state = new URL(url).searchParams.get("state") ?? "";
-  const cookies = started.headers
+  const cookies = cookieHeader(started);
+
+  stubGoogleTokenEndpoint(email, emailVerified);
+
+  return auth.handler(
+    new Request(
+      `${appOrigin}/api/auth/callback/google?code=code&state=${encodeURIComponent(state)}`,
+      { headers: { cookie: cookies } },
+    ),
+  );
+}
+
+function cookieHeader(response: Response): string {
+  return response.headers
     .getSetCookie()
     .map((cookie) => cookie.split(";", 1)[0])
     .join("; ");
+}
 
+/** Only Google's token endpoint is replaced. */
+function stubGoogleTokenEndpoint(email: string, emailVerified: boolean): void {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () =>
@@ -344,13 +448,6 @@ async function completeGoogleSignIn(
         expires_in: 3600,
         id_token: unsignedIdToken(email, emailVerified),
       }),
-    ),
-  );
-
-  return auth.handler(
-    new Request(
-      `${appOrigin}/api/auth/callback/google?code=code&state=${encodeURIComponent(state)}`,
-      { headers: { cookie: cookies } },
     ),
   );
 }

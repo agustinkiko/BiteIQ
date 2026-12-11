@@ -25,11 +25,11 @@ it("reports what the server offers on the web", async () => {
   expect(fetchMethods).toHaveBeenCalledWith("/sign-in-methods");
 });
 
-it("never offers Google in the native app", async () => {
+it("offers Google in the native app too", async () => {
   onPlatform("android");
   fetchMethods.mockResolvedValue({ data: { google: true, signUp: "closed", email: false }, error: null });
 
-  await expect(fetchSignInMethods()).resolves.toMatchObject({ google: false });
+  await expect(fetchSignInMethods()).resolves.toMatchObject({ google: true });
 });
 
 it("treats an older server that names only Google as closed and without email", async () => {

@@ -1,3 +1,5 @@
+// React Native 0.74 throws on URL.origin, URL.host and URLSearchParams.get.
+import "react-native-url-polyfill/auto";
 import "react-native-gesture-handler";
 
 import { DMSans_400Regular, DMSans_500Medium, DMSans_600SemiBold, DMSans_700Bold } from "@expo-google-fonts/dm-sans";
