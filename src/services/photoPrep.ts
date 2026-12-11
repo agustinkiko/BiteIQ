@@ -1,3 +1,4 @@
+import * as ImageManipulator from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { Platform } from "react-native";
 
@@ -42,16 +43,12 @@ export async function pickPhoto(source: "camera" | "library"): Promise<string | 
 }
 
 /**
- * Shrinks a photo to 1024 px and a 240 px thumbnail, both new JPEGs. Drawing
- * on a canvas keeps only the pixels, so the location and camera details in
- * the original file are gone before upload.
+ * Shrinks a photo to 1024 px and a 240 px thumbnail, both new JPEGs. Both
+ * ways keep only the pixels, so the location and camera details in the
+ * original file are gone before upload.
  */
 export async function preparePhoto(uri: string): Promise<PreparedPhoto> {
-  if (Platform.OS !== "web" || typeof document === "undefined") {
-    throw new PhotoPrepError(
-      "This version of the app cannot shrink photos yet. Use OpenBowl in your browser for photos, or search and quick add here."
-    );
-  }
+  if (Platform.OS !== "web" || typeof document === "undefined") return preparePhotoInApp(uri);
   const image = await loadImage(uri);
   const full = drawJpeg(image, PHOTO_SIDE, 0.8);
   return {
@@ -59,6 +56,35 @@ export async function preparePhoto(uri: string): Promise<PreparedPhoto> {
     thumbnail: drawJpeg(image, THUMBNAIL_SIDE, 0.7),
     previewUri: `data:image/jpeg;base64,${full}`
   };
+}
+
+/** The app re-encodes with the phone's image library, which writes no EXIF. */
+async function preparePhotoInApp(uri: string): Promise<PreparedPhoto> {
+  let original: ImageManipulator.ImageResult;
+  try {
+    original = await ImageManipulator.manipulateAsync(uri, []);
+  } catch {
+    throw new PhotoPrepError("That file is not a photo OpenBowl can open. Try a JPEG or PNG.");
+  }
+  const full = await shrinkInApp(uri, original, PHOTO_SIDE, 0.8);
+  const thumbnail = await shrinkInApp(uri, original, THUMBNAIL_SIDE, 0.7);
+  return { image: full, thumbnail, previewUri: `data:image/jpeg;base64,${full}` };
+}
+
+async function shrinkInApp(
+  uri: string,
+  original: { width: number; height: number },
+  maxSide: number,
+  compress: number
+): Promise<string> {
+  const scale = Math.min(1, maxSide / Math.max(original.width, original.height));
+  const result = await ImageManipulator.manipulateAsync(
+    uri,
+    [{ resize: { width: Math.max(1, Math.round(original.width * scale)) } }],
+    { compress, format: ImageManipulator.SaveFormat.JPEG, base64: true }
+  );
+  if (!result.base64) throw new PhotoPrepError("This phone could not shrink the photo. Try again.");
+  return result.base64;
 }
 
 /** True when this browser can find a barcode in a photo. */
